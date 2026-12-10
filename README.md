@@ -93,13 +93,13 @@ The Vite dev server proxies all `/api` requests to `localhost:8080` automaticall
 
 ### Regenerating API client code
 
-Run this after any change to the OpenAPI spec (`lib/api-spec/openapi.yaml`):
+Run this after any change to the OpenAPI spec (`packages/api-spec/openapi.yaml`):
 
 ```bash
 pnpm --filter @workspace/api-spec run codegen
 ```
 
-This regenerates React Query hooks (`lib/api-client-react`) and Zod schemas (`lib/api-zod`).
+This regenerates React Query hooks (`packages/api-client-react`) and Zod schemas (`packages/api-zod`).
 
 ---
 
@@ -122,9 +122,9 @@ Self-hosted on a single Linux VM. Two pieces have to be in place, because the AP
 server intentionally serves no static files:
 
 1. **The API server** — build with `pnpm build`, then run `pnpm start`
-   (`node --enable-source-maps artifacts/api-server/dist/index.mjs`) under systemd.
+   (`node --enable-source-maps apps/api/dist/index.mjs`) under systemd.
 2. **A reverse proxy** — nginx serves the built SPA from
-   `artifacts/iot-platform/dist/public` with an `index.html` history fallback, and
+   `apps/web/dist/public` with an `index.html` history fallback, and
    forwards `/api` (including the `/api/ws` WebSocket upgrade) to port 8080. This is
    also what terminates TLS and what makes the IP allowlist trustworthy — it must
    **overwrite** `X-Forwarded-For`, not append to it.
@@ -145,16 +145,19 @@ Note also that pulling changes no longer triggers anything automatically: run
 ## Monorepo structure
 
 ```
-artifacts/
-  api-server/        Express 5 REST + WebSocket API  (path /api, port 8080)
-  iot-platform/      React + Vite SPA                (path /, auto port)
-lib/
+apps/
+  api/               Express 5 REST + WebSocket API  (path /api, port 8080) — src/{core,modules,tests}
+  web/               React + Vite SPA                (path /, auto port) — src/{components,contexts,hooks,lib,modules}
+  mockup-sandbox/    UI prototyping sandbox
+packages/
   api-spec/          OpenAPI 3.1 spec + Orval codegen config
   api-client-react/  Generated React Query hooks + fetch client
   api-zod/           Generated Zod schemas
   db/                Drizzle ORM schema + migrations (PostgreSQL)
-scripts/             Utility and pre-install scripts
-docs/                Architecture, operations, API, security documentation
+tools/python/        CSV ingest & device assignment scripts
+scripts/             Utility, CI, and ops scripts
+docs/                Architecture, operations, API, security, and feature docs
+.agents/skills/      Progressive-disclosure AI module skills
 .env.example         Environment variable template
 pnpm-workspace.yaml  Workspace config, catalog pins, dependency overrides
 ```
@@ -168,9 +171,9 @@ The UI has a login page at `/login`, plus `/activate` and `/reset-password` for 
 - **Sessions are server-side.** Signing in creates a session in PostgreSQL, identified by an HttpOnly `is_session` cookie. Cookie-authenticated writes must send the `x-csrf-token` header (the generated API client and `apiFetch` do this).
 - **Accounts start as invitations.** An administrator creates the user without a password; the user sets one through a single-use activation link. Failed sign-ins lock the account after `AUTH_LOCKOUT_THRESHOLD` attempts.
 - **Machine clients** (gateways, integrations) use API keys: `X-API-Key: <secret>` or `Authorization: Bearer <secret>`.
-- **RBAC is enforced by the API server** (`artifacts/api-server/src/middleware/authorize.ts`, deny by default). The frontend role guard mirrors the same rules for usability.
+- **RBAC is enforced by the API server** (`apps/api/src/core/middleware/authorize.ts`, deny by default). The frontend role guard mirrors the same rules for usability.
 - All settings are environment variables; see `.env.example` and [docs/security/auth-upgrade.md](docs/security/auth-upgrade.md).
-- Real logo: drop `web-synergies-logo.png` into `artifacts/iot-platform/public/`. Real hero photo: drop `hero.jpg` there and enable the photo block in `pages/Login.tsx`.
+- Real logo: drop `web-synergies-logo.png` into `apps/web/public/`. Real hero photo: drop `hero.jpg` there and enable the photo block in `modules/auth/Login.tsx`.
 
 ---
 
@@ -178,9 +181,9 @@ The UI has a login page at `/login`, plus `/activate` and `/reset-password` for 
 
 | Area | Where to change |
 |------|----------------|
-| DB schema | `lib/db/src/schema/` + run `pnpm --filter @workspace/db run push` |
-| API routes | `artifacts/api-server/src/routes/` + update `lib/api-spec/` |
-| RBAC permissions | `artifacts/api-server/src/lib/rbac.ts` (roles, permissions) and `middleware/authorize.ts` (route rules); the frontend reads the catalogue from the server |
+| DB schema | `packages/db/src/schema/` + run `pnpm --filter @workspace/db run push` |
+| API routes | `apps/api/src/modules/` + update `packages/api-spec/` |
+| RBAC permissions | `apps/api/src/modules/auth/rbac.ts` (roles, permissions) and `core/middleware/authorize.ts` (route rules); the frontend reads the catalogue from the server |
 | Alarm rules | UI → `/alarm-rules` or `POST /api/alarm-rules` |
 | Broker config | UI → `/brokers` |
 | Retention policies | UI → `/data-management` |

@@ -23,7 +23,7 @@ from reportlab.platypus import (
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_JUSTIFY
 
 TODAY   = date.today().strftime("%B %d, %Y")
-SRC     = "attached_assets/IS_1777740407843.docx"
+SRC     = "docs/reference/IS_1777740407843.docx"
 OUT_DIR = "docs"
 DOCX_OUT = os.path.join(OUT_DIR, "Platform_Documentation_v2.0.docx")
 PDF_OUT  = os.path.join(OUT_DIR, "Platform_Documentation_v2.0.pdf")

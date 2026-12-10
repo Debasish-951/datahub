@@ -32,7 +32,7 @@ pnpm --filter @workspace/api-spec run codegen
 
 Note: `api-server`'s `dev` does a full esbuild rebuild + start (no watch) — re-run it after server-side edits.
 
-**Root `typecheck` can silently no-op.** When the repo path contains parentheses (e.g. an OneDrive path like `...WebSynergies(S) Pte Ltd...`), pnpm's `--filter "./artifacts/**"` fails to resolve, so `pnpm run typecheck` prints `No projects matched the filters` and exits 0 having only run `tsc --build` over `lib/` — a green result is not evidence `artifacts/*` compiles. If you see that message, typecheck each artifact directly instead:
+**Root `typecheck` can silently no-op.** When the repo path contains parentheses (e.g. an OneDrive path like `...WebSynergies(S) Pte Ltd...`), pnpm's `--filter "./apps/**"` fails to resolve, so `pnpm run typecheck` prints `No projects matched the filters` and exits 0 having only run `tsc --build` over `packages/` — a green result is not evidence `apps/*` compiles. If you see that message, typecheck each app directly instead:
 
 ```bash
 pnpm --filter @workspace/api-server run typecheck
@@ -42,7 +42,7 @@ pnpm --filter @workspace/mockup-sandbox run typecheck
 
 ## Why seed is mandatory
 
-There are no default credentials, so an empty database has nobody who can sign in. `seed` (`lib/db/src/seed.ts`, idempotent) creates:
+There are no default credentials, so an empty database has nobody who can sign in. `seed` (`packages/db/src/seed.ts`, idempotent) creates:
 
 - 3 users in `invited` status with **no password**: `admin` (admin), `jsmith` (engineer), `mwilson` (operator). For each account still without a password it prints a single-use activation link (`<AUTH_PUBLIC_URL>/activate?token=…`, default `http://localhost:5173`, valid `AUTH_ACTIVATION_TTL_HOURS`, default 72). Open a link to set the password; re-running `seed` issues fresh links and revokes the old ones. Legacy cleartext passwords from older seeds are cleared.
 - A sample hierarchy with fixed ids: Demo Plant `00000010-0000-0000-0000-000000000001` (identifier `demo-plant-001`, a root asset and therefore a project) → Demo Pump `00000011-0000-0000-0000-000000000001` (identifier `demo-pump-001`).
@@ -52,51 +52,53 @@ There are no default credentials, so an empty database has nobody who can sign i
 ## Architecture
 
 ```
-artifacts/api-server/    Express 5 REST + WebSocket API (port 8080, path /api)
-artifacts/iot-platform/  React 19 + Vite SPA (path /)
-artifacts/mockup-sandbox/ UI prototyping sandbox
-lib/api-spec/            OpenAPI 3.1 spec (openapi.yaml) + Orval codegen config
-lib/api-client-react/    GENERATED TanStack Query hooks + fetch client
-lib/api-zod/             GENERATED Zod schemas
-lib/db/                  Drizzle ORM schema (src/schema/, one file per table) + seed
-scripts/                 utility/preinstall scripts
-docs/                    extensive architecture/api/security/ops docs (treated as code)
+apps/api/                Express 5 REST + WebSocket API (port 8080, path /api) — src/{core,modules,tests}
+apps/web/                React 19 + Vite SPA (path /) — src/{components,contexts,hooks,lib,modules}
+apps/mockup-sandbox/     UI prototyping sandbox
+packages/api-spec/       OpenAPI 3.1 spec (openapi.yaml) + Orval codegen config
+packages/api-client-react/ GENERATED TanStack Query hooks + fetch client
+packages/api-zod/        GENERATED Zod schemas
+packages/db/             Drizzle ORM schema (src/schema/, one file per table) + seed
+tools/python/            CSV ingest & device assignment helper scripts
+scripts/                 utility/preinstall/CI/ops scripts
+docs/                    architecture/api/security/ops docs + concise feature maps (docs/features/)
+.agents/skills/          progressive-disclosure module skills pointing to docs/features/
 ```
 
-**Dependency rule:** `artifacts/*` are leaf nodes — they never import each other. The codegen chain is `lib/db` → `lib/api-spec` → `lib/api-zod` + `lib/api-client-react`. The API server imports `lib/db` and `lib/api-zod`; the frontend imports `lib/api-client-react`.
+**Dependency rule:** `apps/*` are leaf nodes — they never import each other. The codegen chain is `packages/db` → `packages/api-spec` → `packages/api-zod` + `packages/api-client-react`. The API server imports `packages/db` and `packages/api-zod`; the frontend imports `packages/api-client-react`.
 
-**Codegen is the source of truth for the API contract.** Editing a route means editing `lib/api-spec/openapi.yaml` then running codegen. Never hand-edit `src/generated/` files. `lib/api-zod/src/index.ts` must contain ONLY `export * from "./generated/api";` (the codegen script now restores it and formats the output). Orval is pinned to zod 3 output in `orval.config.ts`; change that only together with a zod 4 upgrade.
+**Codegen is the source of truth for the API contract.** Editing a route means editing `packages/api-spec/openapi.yaml` then running codegen. Never hand-edit `src/generated/` files. `packages/api-zod/src/index.ts` must contain ONLY `export * from "./generated/api";` (the codegen script now restores it and formats the output). Orval is pinned to zod 3 output in `orval.config.ts`; change that only together with a zod 4 upgrade.
 
 ## Conventions that bite
 
 - **Express 5**: async handlers typed `Promise<void>`; use `res.status(x).json(data); return;` (don't `return res.json(...)`). Wildcard routes use `/{*splat}`.
-- **RBAC is enforced on both sides.** The server is authoritative: `middleware/authorize.ts` holds a deny-by-default route table (an unmapped route is refused), applied once in `app.ts` alongside session auth, CSRF and API-key auth, with every denial written to `security_events`. The frontend's `RoleGuard`/`UserContext.tsx` (`can(permission)` against `ROLE_PERMISSIONS`) mirrors those rules so the UI is coherent — it is not the control. Adding a route therefore means adding a rule to `ROUTE_RULES`, or it 403s. `AUTH_ENFORCE=false` disables enforcement and is a documented rollback-only escape hatch that logs loudly.
+- **RBAC is enforced on both sides.** The server is authoritative: `core/middleware/authorize.ts` holds a deny-by-default route table (an unmapped route is refused), applied once in `app.ts` alongside session auth, CSRF and API-key auth, with every denial written to `security_events`. The frontend's `RoleGuard`/`UserContext.tsx` (`can(permission)` against `ROLE_PERMISSIONS`) mirrors those rules so the UI is coherent — it is not the control. Adding a route therefore means adding a rule to `ROUTE_RULES`, or it 403s. `AUTH_ENFORCE=false` disables enforcement and is a documented rollback-only escape hatch that logs loudly.
 - **Writes need CSRF.** Cookie-authenticated POST/PUT/PATCH/DELETE are rejected without an `x-csrf-token` header. In the frontend use `apiFetch` from `@/lib/auth-api`, never bare `fetch` — the generated API client already handles it.
-- **WebSocket** lives at `/api/ws` (same proxy as REST). `broadcast(type, data)` in `lib/ws-broadcast.ts` fans out to all clients — no pub/sub.
+- **WebSocket** lives at `/api/ws` (same proxy as REST). `broadcast(type, data)` in `core/ws-broadcast.ts` fans out to all clients — no pub/sub.
 - **Adding dependencies**: workspace pins `minimumReleaseAge: 1440` (24h) — brand-new package versions are rejected. Shared versions are pinned in the `catalog:` block of `pnpm-workspace.yaml`; prefer `catalog:` references over raw versions.
-- **Activity logging**: write operations should call `logActivity(action, category, targetId, targetName, detail, req)` from `routes/activity_log.ts`.
+- **Activity logging**: write operations should call `logActivity(action, category, targetId, targetName, detail, req)` from `modules/audit/activity-log.routes.ts`.
 
-## Ingest pipeline (api-server `routes/ingest.ts`)
+## Ingest pipeline (apps/api `modules/ingest/ingest.routes.ts`)
 
-`normalise(body)` → `processNormalised(n)`: writes telemetry, updates dynamic attributes, evaluates runtime expressions (`expr-eval`, variables auto-populated from numeric attrs on the asset), evaluates alarm rules (threshold + rate-of-change), fires webhooks (fire-and-forget `fetch` with `AbortSignal.timeout(5000)`). Telemetry is attributed by matching payload `deviceId` to an asset's `identifier` (exact, case-sensitive). Assets in maintenance mode suppress alarm evaluation.
+`normalise(body)` → `processNormalised(n)`: writes telemetry, updates dynamic attributes, evaluates runtime expressions (`expr-eval-fork`, variables auto-populated from numeric attrs on the asset), evaluates alarm rules (threshold + rate-of-change), fires webhooks (fire-and-forget `safeFetch` with 5s timeout). Telemetry is attributed by matching payload `deviceId` to an asset's `identifier` (exact, case-sensitive). Assets in maintenance mode suppress alarm evaluation.
 
-The MQTT subscriber (`services/mqtt.ts`) and the hourly retention pruner both start non-blocking in `src/index.ts`.
+The MQTT subscriber (`modules/brokers/mqtt.service.ts`) and the hourly retention pruner both start non-blocking in `src/index.ts`.
 
 ## Visualization owns its own hierarchy
 
-`Visualization.tsx` does **not** mirror the asset tree. It has its own user-created hierarchy stored on the server in `viz_nodes` (via `features/dashboards/vizStore.ts` / `useVizHierarchy()`) — assets created in Asset Management don't appear there, and users freely create/rename/delete viz nodes. Each viz node keeps one dashboard in its `widgets` column. Each node has an owner: users see only what they own or were granted in `viz_node_shares` by a Super Admin or Company Admin, and access is inherited by nested nodes (`lib/viz-access.ts` in the API decides, in the route rather than in `ROUTE_RULES`). Older browsers upload their `wsviz:*` localStorage once via `migrateLocalDashboards`. The link to real assets survives only per-widget: `WidgetConfigPanel` has an asset dropdown plus a metric dropdown (`useMetricChoices(assetId)`) unioning live telemetry tags with asset attributes. Don't reintroduce asset→viz tree mirroring — the shared `AssetTree`/`TreeNode` components are also used by `Assets.tsx` for the real hierarchy, so changes to those components affect both screens.
+`Visualization.tsx` does **not** mirror the asset tree. It has its own user-created hierarchy stored on the server in `viz_nodes` (via `modules/visualization/dashboards/vizStore.ts` / `useVizHierarchy()`) — assets created in Asset Management don't appear there, and users freely create/rename/delete viz nodes. Each viz node keeps one dashboard in its `widgets` column. Each node has an owner: users see only what they own or were granted in `viz_node_shares` by a Super Admin or Company Admin, and access is inherited by nested nodes (`modules/visualization/viz-access.ts` in the API decides, in the route rather than in `ROUTE_RULES`). Older browsers upload their `wsviz:*` localStorage once via `migrateLocalDashboards`. The link to real assets survives only per-widget: `WidgetConfigPanel` has an asset dropdown plus a metric dropdown (`useMetricChoices(assetId)`) unioning live telemetry tags with asset attributes. Don't reintroduce asset→viz tree mirroring — the shared `AssetTree`/`TreeNode` components are also used by `Assets.tsx` for the real hierarchy, so changes to those components affect both screens.
 
 ## AI Reports
 
-AI Reports (`/api/ai/report`) are built from the database only, never from Visualization or dashboard data: facts computed in code (`lib/ai-report.ts`) are the trusted base, then the model investigates the database through the AI Advisor's read-only tools kept to the report's scope, period and the caller's modules (`lib/ai-report-agent.ts`), then writes. Keep that order and its fallbacks (single call from the facts, then facts only); see `docs/features/ai-report.md`.
+AI Reports (`/api/ai/report`) are built from the database only, never from Visualization or dashboard data: facts computed in code (`modules/ai/ai-report.ts`) are the trusted base, then the model investigates the database through the AI Advisor's read-only tools kept to the report's scope, period and the caller's modules (`modules/ai/ai-report-agent.ts`), then writes. Keep that order and its fallbacks (single call from the facts, then facts only); see `docs/features/ai-report.md`.
 
 ## Integration Hub
 
-Additive by design: the original API Client / Destinations / Connections / Guide pages are the first tab of each screen (`features/integrations/*Hub.tsx`), `/ingest` and `/export` are unchanged, and existing destinations stay in `direct` mode. New: outbox `integration_events` + delivery worker for `queued` destinations (retries, signing), third-party API `/api/v1` + `/api/oauth/token` (contract in `lib/integration/v1-openapi.ts`, NOT `openapi.yaml`), per-client limits/sandbox/grace rotation, request log, pull connectors. Emit business events with `emitLater(type, …)` from `lib/integration/events.ts`; it never throws. See `docs/features/integration-hub.md`.
+Additive by design: the original API Client / Destinations / Connections / Guide pages are the first tab of each screen (`modules/integrations/*Hub.tsx`), `/ingest` and `/export` are unchanged, and existing destinations stay in `direct` mode. New: outbox `integration_events` + delivery worker for `queued` destinations (retries, signing), third-party API `/api/v1` + `/api/oauth/token` (contract in `modules/integration/v1-openapi.ts`, NOT `openapi.yaml`), per-client limits/sandbox/grace rotation, request log, pull connectors. Emit business events with `emitLater(type, …)` from `modules/integration/events.ts`; it never throws. See `docs/features/integration-hub.md`.
 
 ## Projects and Home
 
-A **project is a root-level asset**, nothing else; don't add a second project table. Home (`pages/ProjectsHome.tsx`) lists the projects a user may open. Project Managers see all, Team Leads and Developers only `users.access_overrides.allowedProjects`, and other roles follow their per-user setting (`projectRule` in `lib/rbac.ts`). `lib/project-access.ts` enforces this on the server after `authorize` (direct ids, filtered lists, and a refusal on plant-wide endpoints such as `/dashboard/*`). A top-level Visualization node can carry `project_id`; unassigned nodes show in every project. See `docs/features/project-home.md`.
+A **project is a root-level asset**, nothing else; don't add a second project table. Home (`modules/home/ProjectsHome.tsx`) lists the projects a user may open. Project Managers see all, Team Leads and Developers only `users.access_overrides.allowedProjects`, and other roles follow their per-user setting (`projectRule` in `modules/auth/rbac.ts`). `modules/auth/project-access.ts` enforces this on the server after `authorize` (direct ids, filtered lists, and a refusal on plant-wide endpoints such as `/dashboard/*`). A top-level Visualization node can carry `project_id`; unassigned nodes show in every project. See `docs/features/project-home.md`.
 
 ## Docs
 

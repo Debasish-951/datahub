@@ -71,4 +71,4 @@ energy_buffer.json.tmp
 *.dump.gpg
 
 # Default upload storage (UPLOAD_DIR unset). User files must never be committed.
-artifacts/api-server/var/
+apps/api/var/

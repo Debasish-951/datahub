@@ -1,0 +1,64 @@
+import { Router, type IRouter } from "express";
+import healthRouter from "./modules/dashboard/health.routes";
+import assetsRouter from "./modules/assets/assets.routes";
+import attributesRouter from "./modules/assets/attributes.routes";
+import assetTemplatesRouter from "./modules/assets/templates.routes";
+import ingestRouter from "./modules/ingest/ingest.routes";
+import alarmsRouter from "./modules/alarms/alarms.routes";
+import alarmRulesRouter from "./modules/alarms/alarm-rules.routes";
+import usersRouter from "./modules/auth/users.routes";
+import brokersRouter from "./modules/brokers/brokers.routes";
+import apiClientsRouter from "./modules/integration/api-clients.routes";
+import dashboardRouter from "./modules/dashboard/dashboard.routes";
+import destinationsRouter from "./modules/integration/destinations.routes";
+import activityLogRouter from "./modules/audit/activity-log.routes";
+import brokerHistoryRouter from "./modules/brokers/broker-history.routes";
+import exportRouter from "./modules/integration/export.routes";
+import systemRouter from "./modules/data-ops/system.routes";
+import dataOpsRouter from "./modules/data-ops/data-ops.routes";
+import vizDashboardsRouter from "./modules/visualization/viz-dashboards.routes";
+import vizNodesRouter from "./modules/visualization/viz-nodes.routes";
+import plantTwinsRouter from "./modules/twins/plant-twins.routes";
+import sitesRouter from "./modules/twins/sites.routes";
+import uploadsRouter from "./modules/uploads/uploads.routes";
+import aiRouter from "./modules/ai/ai.routes";
+import authRouter from "./modules/auth/auth.routes";
+import securityRouter from "./modules/auth/security.routes";
+import integrationRouter from "./modules/integration/integration.routes";
+import v1Router from "./modules/integration/v1.routes";
+import { sandboxIngest } from "./modules/integration/sandbox";
+
+const router: IRouter = Router();
+
+router.use(authRouter);
+router.use(securityRouter);
+router.use(healthRouter);
+router.use(assetsRouter);
+router.use(attributesRouter);
+router.use(assetTemplatesRouter);
+// Sandbox API clients get a dry run instead of a stored write; every other request passes through.
+router.use(sandboxIngest);
+router.use(ingestRouter);
+router.use(alarmsRouter);
+router.use(alarmRulesRouter);
+router.use(usersRouter);
+router.use(brokersRouter);
+router.use(apiClientsRouter);
+router.use(dashboardRouter);
+router.use(destinationsRouter);
+router.use(activityLogRouter);
+router.use(brokerHistoryRouter);
+router.use(exportRouter);
+router.use(systemRouter);
+router.use(dataOpsRouter);
+router.use(vizDashboardsRouter);
+router.use(vizNodesRouter);
+router.use(plantTwinsRouter);
+router.use(sitesRouter);
+router.use(uploadsRouter);
+router.use(aiRouter);
+// Integration Hub: management API for the new screens, and the third-party v1 API.
+router.use(integrationRouter);
+router.use(v1Router);
+
+export default router;

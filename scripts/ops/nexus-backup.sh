@@ -12,7 +12,7 @@
 DB_HOST="${DB_HOST:-<host>}"
 DB_NAME="${DB_NAME:-<dbname>}"
 DB_USER="${DB_USER:-nexus_backup}"
-UPLOADS="${UPLOADS:-/opt/nexus-iot/artifacts/api-server/var/uploads}"   # or your UPLOAD_DIR
+UPLOADS="${UPLOADS:-/opt/nexus-iot/apps/api/var/uploads}"   # or your UPLOAD_DIR
 DEST="${DEST:-/var/backups/nexus}"
 KEEP_DAYS="${KEEP_DAYS:-14}"
 # Optional: a command that copies one file off the VM, e.g.
