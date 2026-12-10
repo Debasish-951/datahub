@@ -29,10 +29,10 @@ interface DocVersion {
 const DOC_VERSIONS: DocVersion[] = [
   {
     version: "2.2",
-    date: "Nov 2026",
+    date: "Dec 2026",
     label: "v2.2",
     isLatest: true,
-    description: "Complete manual and technical reference rewritten for the current release — describes only features that exist in the application today.",
+    description: "Complete manual and technical reference updated for the current release — Integration Hub (/api/v1, queued destinations, pull connectors), modular apps/packages layout, and active platform features.",
     newChapters: [
       { title: "Sign-in & Sessions", desc: "Activation links, password reset, lockout, session timeouts" },
       { title: "Projects & Home", desc: "Role-filtered project list; dashboards assignable to a project" },
@@ -40,7 +40,7 @@ const DOC_VERSIONS: DocVersion[] = [
       { title: "AI Advisor", desc: "Advisor (Ask Your Assets, Health Insights, Failure Explanations, Recommendations) and AI Reports per role level" },
       { title: "Visualization", desc: "Dashboard tree, sharing, free layout, 104 Pro widgets, SPC lines" },
       { title: "Data Management", desc: "Now under Governance, own module: summaries, retention approvals, legal holds, archives, data health" },
-      { title: "Integration Hub", desc: "Project-scoped API clients, per-client ingest URLs, CIDR allowlist" },
+      { title: "Integration Hub", desc: "Project/asset-scoped API clients, OAuth /api/oauth/token, /api/v1, queued destinations with HMAC signing, and pull connectors" },
       { title: "Security Center", desc: "Login history, security events, active sessions with revoke" },
     ],
     chapters: [
@@ -49,7 +49,7 @@ const DOC_VERSIONS: DocVersion[] = [
       { title: "Data Studio & Visualization", desc: "Dashboard templates, widgets, SPC lines, layout, time range" },
       { title: "Live Feed & Live Twin", desc: "Live operations: online/delayed/offline, attention list, machine tree, event stream; twin types, library, scenarios" },
       { title: "Event Manager", desc: "Alarm list, history, threshold & rate-of-change rules, webhooks" },
-      { title: "Integration Hub", desc: "Brokers, destinations, API clients, scopes, ingest URLs" },
+      { title: "Integration Hub", desc: "Brokers, pull connectors, destinations (direct & queued), API clients, /api/v1, scopes" },
       { title: "Governance & RBAC", desc: "Users, nine roles, modules, project access, Security Center" },
       { title: "Data Management, Reports & Audit", desc: "Data Management (Governance), classic reports (switch only), Audit Log" },
       { title: "AI Advisor", desc: "Question modes, read-only data tools, AI Reports for executives, managers and engineers" },

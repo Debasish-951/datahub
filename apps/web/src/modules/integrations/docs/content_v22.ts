@@ -1,7 +1,7 @@
 import { type ContentItem, PLATFORM_NAME } from "./content";
 
 /**
- * Platform documentation v2.2 (November 2026).
+ * Platform documentation v2.2 (updated December 2026).
  *
  * A standalone document, not a diff on top of v1.0/v1.1: it follows the same
  * Part I / Part II / Appendix structure but describes only what the current
@@ -13,7 +13,7 @@ import { type ContentItem, PLATFORM_NAME } from "./content";
  */
 
 export const PLATFORM_VERSION_V22 = "2.2";
-export const DOC_DATE_V22 = "November 2026";
+export const DOC_DATE_V22 = "December 2026";
 
 const h1 = (text: string): ContentItem => ({ type: "h1", text });
 const h2 = (text: string): ContentItem => ({ type: "h2", text });
@@ -98,7 +98,7 @@ export function buildDocumentContent_v22(): ContentItem[] {
       "Live Twin - 2D, asset, process and plant twins and a 3D Builder linked to live asset data.",
       "AI Advisor - plain-language questions about assets, health, failures and recommendations, and AI Reports written for executives, managers or engineers.",
       "Event Manager - threshold and rate-of-change alarm rules with deadband and on/off delays, acknowledgement, history and webhooks.",
-      "Integration Hub - MQTT brokers, project-scoped API clients, per-client ingest URLs and alarm forwarding to destinations.",
+      "Integration Hub - MQTT brokers, pull connectors (REST, PostgreSQL, Modbus TCP), project/asset-scoped API clients, OAuth & /api/v1, and direct or queued destinations with HMAC signing.",
       "Governance - invited user accounts, nine roles, per-module access, project access, Security Center.",
       "Data Management (in Governance) - storage, retention, summaries, archives, data health.",
       "Audit Log - record of every significant change with the actor's identity.",
@@ -377,8 +377,18 @@ export function buildDocumentContent_v22(): ContentItem[] {
 
     // ─── CHAPTER 7 ────────────────────────────────────────────────────────────
     h1("Chapter 7: Integration Hub & Data Destinations"),
-    h2("7.1 Connections"),
-    p("The Connections page summarises MQTT/REST brokers, webhook destinations, API clients and the ingest endpoint, with cards linking to each page, the Integration Guide and a 'How data flows' explanation."),
+    h2("7.1 Connections & Pull Connectors"),
+    p("Connections summarises MQTT/REST brokers, webhook destinations, API clients, pull connectors and the ingest endpoint, with Overview, Pull connectors and Alerts tabs."),
+    p("Pull connectors poll external sources on an interval and pass readings through the normal ingest pipeline (respecting the connector's project scope):"),
+    table(
+      ["Connector type", "Status & notes"],
+      [
+        ["REST", "Polls a JSON endpoint using safeFetch, extracts records at a dot path, and reads deviceId from a field or fixed value"],
+        ["PostgreSQL", "Runs a single read-only SELECT/WITH query with a 15-second timeout and $1 watermark; use a read-only database user"],
+        ["Modbus TCP", "Reads holding/input registers (function 3/4; uint16, int16, uint32, int32, float32) with configurable word order and scale"],
+        ["OPC UA", "Configuration can be saved, but polling is not run yet; use a gateway such as Node-RED meanwhile"],
+      ]
+    ),
 
     h2("7.2 Brokers"),
     table(
@@ -404,21 +414,24 @@ export function buildDocumentContent_v22(): ContentItem[] {
     p("Saving a broker restarts its connection immediately. Each broker keeps a connection history (connected, disconnected, error, with messages)."),
 
     h2("7.3 Data Destinations"),
-    p("A destination is an external HTTPS endpoint that receives alarm events (raised and cleared) from every project."),
+    p("A destination is an external HTTPS endpoint that receives alarm events and Integration Hub domain events (alarm.*, asset.*, connector.error)."),
     table(
       ["Field", "Description"],
       [
         ["Name, Description", "Display information"],
-        ["Endpoint URL", "Receives a JSON POST"],
+        ["Endpoint URL", "Receives a JSON POST (validated against private/internal network rules)"],
         ["Auth Type", "Bearer, API Key (header name configurable, default X-API-Key), Basic or None"],
-        ["Event Types", "alarm"],
-        ["Enabled", "Turns delivery on or off"],
+        ["Delivery Mode", "direct (immediate send on alarm raise/clear) or queued (outbox with retries and delivery log)"],
+        ["Event Types", "alarm, group names (asset, connector), exact event names, or * for all events"],
+        ["Project", "Optional project filter; leave blank for all projects"],
+        ["HMAC Signing", "Optional X-Nexus-Timestamp and X-Nexus-Signature (sha256 HMAC of timestamp + '.' + raw body)"],
+        ["Enabled", "Turns delivery on or off; paused queued deliveries wait without consuming attempts"],
       ]
     ),
-    p("The Test button sends a test event and shows the HTTP status. Each destination shows the time and error of its last send and a send count. Payloads are described in Chapter 25."),
+    p("Destinations includes Delivery, Delivery log and Alerts tabs for configuring queued retries, inspecting status codes/errors and resending dead deliveries. Payloads and headers are described in Chapter 25."),
 
     h2("7.4 Integration Guide"),
-    p("This page shows the ingest endpoint address with a copy button and offers this documentation as PDF and Word downloads in every published version."),
+    p("The Integration Guide offers three tabs: Guide (ingest endpoint address with copy button and downloadable PDF/Word manuals in every version), API v1 reference (rendered live from /api/v1/openapi.json with an OpenAPI download) and Webhook signatures (Node.js/Python verification code plus a live signature checker)."),
     pb(),
 
     // ─── CHAPTER 8 ────────────────────────────────────────────────────────────
@@ -456,12 +469,12 @@ export function buildDocumentContent_v22(): ContentItem[] {
     p("Per-user overrides of the role defaults: Module Permissions (Read, Write, Delete per module), API client scopes, Project Access, Visualization dashboards, and Analytics & Reports."),
 
     h2("8.2 API Clients"),
-    p("API clients give gateways and other systems machine access with a secret key instead of a user session."),
-    h3("8.2.1 Creating an API client"),
+    p("API clients give gateways and third-party systems machine access via API keys, per-client ingest URLs or short-lived OAuth 2.0 tokens (/api/oauth/token)."),
+    h3("8.2.1 Creating & configuring an API client"),
     ol([
-      "Open Integration Hub > API Client and create a client.",
-      "Enter a name and optional description and tags.",
-      "Choose a project, or leave it platform-wide. Project-restricted users can only create project-assigned clients.",
+      "Open Integration Hub > API Client (Clients tab or Access tab) and create or pick a client.",
+      "Enter a name, optional template (Gateway, SCADA, CMMS, BI, MES), description and tags.",
+      "Choose a project, or leave it platform-wide. Optionally narrow access further to specific assets (allowed_asset_ids, including children), max rows per query, max time-range days or sandbox mode (dry-run writes).",
       "Select scopes. You cannot grant more than your own rights.",
       "Optionally set an expiry date and an IP allowlist (addresses or CIDR ranges).",
       "Create. The secret is shown once; copy it. Only its SHA-256 hash is stored.",
@@ -471,18 +484,24 @@ export function buildDocumentContent_v22(): ContentItem[] {
       ["Scope", "Allows"],
       [
         ["ingest:write", "POST /api/ingest/payload, /batch, /validate"],
-        ["read:assets", "GET /api/export/assets"],
-        ["read:telemetry", "GET /api/export/telemetry"],
-        ["read:alarms", "GET /api/export/alarms"],
+        ["read:assets", "GET /api/export/assets, GET /api/v1/assets, GET /api/v1/assets/:id"],
+        ["read:telemetry", "GET /api/export/telemetry, GET /api/v1/assets/:id/telemetry"],
+        ["read:alarms", "GET /api/export/alarms, GET /api/v1/alarms"],
         ["read:alarm-history", "GET /api/export/alarm-history"],
+        ["read:alarm-rules", "GET /api/v1/alarm-rules"],
+        ["read:events", "GET /api/v1/events (poll outbox feed)"],
+        ["write:alarms", "POST /api/v1/alarms/:id/acknowledge"],
+        ["write:attributes", "PUT /api/v1/assets/:id/attributes"],
+        ["write:maintenance", "POST /api/v1/assets/:id/maintenance"],
       ]
     ),
-    p("A project-assigned client only reaches its project's assets. A request for another project's asset returns HTTP 403 (project_forbidden) and is logged as a security event."),
+    p("A project-assigned or asset-limited client only reaches those assets. Requests outside scope return HTTP 403 (project_forbidden or asset_forbidden) and are logged as security events. Usage and Alerts tabs track per-client traffic, latency, errors and expiring or legacy keys."),
     h3("8.2.3 Client operations"),
     table(
       ["Operation", "Effect"],
       [
-        ["Rotate secret", "Issues a new secret; the old one stops working at once"],
+        ["Rotate secret (Clients tab)", "Immediate cut-over; revokes active OAuth tokens and ends any grace period"],
+        ["Rotate with grace (Access tab)", "Keeps the previous secret valid until previous_secret_expires_at during zero-downtime rollout"],
         ["Regenerate ingest URL", "Issues a new copy-and-paste ingest URL; the old one stops working"],
         ["Revoke / Restore", "Blocks the client / allows it again"],
         ["Delete", "Removes the client"],
@@ -958,17 +977,22 @@ export function buildDocumentContent_v22(): ContentItem[] {
     // ─── CHAPTER 16 ───────────────────────────────────────────────────────────
     h1("Chapter 16: Architecture Overview"),
     h2("16.1 Monorepo Structure"),
-    code("text", `artifacts/
-  api-server/        Express 5 REST + WebSocket API (port 8080, path /api)
-  iot-platform/      React 19 + Vite single-page application (path /)
-lib/
+    code("text", `apps/
+  api/               Express 5 REST + WebSocket API (port 8080, path /api)
+    src/core/        Middleware, logging, security, outbound URL check, WS
+    src/modules/     13 domain modules (auth, assets, ingest, alarms, integration, ...)
+  web/               React 19 + Vite single-page application (path /)
+    src/modules/     Modular UI domains matching the API modules
+  mockup-sandbox/    Component workbench for isolated UI prototyping
+packages/
   api-spec/          OpenAPI 3.1 specification + Orval code generation
   api-client-react/  Generated TanStack Query hooks + fetch client
   api-zod/           Generated Zod schemas
   db/                Drizzle ORM schema (one file per table) + seed
 scripts/             Utility and operations scripts
-docs/                Architecture, API, security and operations documentation`),
-    p("The application packages never import each other. The API server uses lib/db and lib/api-zod; the web application uses lib/api-client-react."),
+tools/python/        Python ingest, replay and asset utilities
+docs/                Architecture, API, feature maps, security and operations docs`),
+    p("The application packages never import each other. The API server uses @workspace/db and @workspace/api-zod (packages/db, packages/api-zod); the web application uses @workspace/api-client-react (packages/api-client-react)."),
 
     h2("16.2 Technology Stack"),
     table(
@@ -999,7 +1023,7 @@ docs/                Architecture, API, security and operations documentation`),
     p("The API runs as exactly one Node.js process per installation. Rate-limit counters, MQTT connections, alarm delay timers and WebSocket clients live in that process."),
 
     h2("16.4 API Contract"),
-    p("lib/api-spec/openapi.yaml is the source of truth. Orval generates the React hooks and the Zod schemas from it; generated files are never edited by hand."),
+    p("packages/api-spec/openapi.yaml is the source of truth for the internal SPA contract. Orval generates the React hooks and Zod schemas from it; generated files are never edited by hand. The public third-party /api/v1 contract lives separately in apps/api/src/modules/integration/v1-openapi.ts."),
     code("bash", "pnpm --filter @workspace/api-spec run codegen"),
 
     h2("16.5 Background Jobs"),
@@ -1007,10 +1031,13 @@ docs/                Architecture, API, security and operations documentation`),
       ["Job", "Interval"],
       [
         ["MQTT subscribers", "Started at boot; reconnect automatically"],
+        ["Queued destination delivery worker", "Every 5 seconds (with exponential retry backoff)"],
+        ["Pull connector scheduler", "Every 5 seconds (runs enabled connectors whose interval elapsed)"],
+        ["API request log flush", "Every 5 seconds (buffers client request metrics)"],
         ["Telemetry summaries (15 min and hourly)", "Every 10 minutes"],
         ["Storage alerts", "Every 10 minutes"],
         ["Refused-ingest counters flush", "Every 30 seconds"],
-        ["Retention, expired sessions, old security events", "Every hour"],
+        ["Retention, expired sessions, OAuth/idempotency/integration log cleanup", "Every hour"],
         ["Security-event coalescing flush", "Every 15 seconds"],
         ["WebSocket heartbeat", "Every 30 seconds"],
         ["Future telemetry partitions (when partitioned)", "At boot"],
@@ -1021,7 +1048,7 @@ docs/                Architecture, API, security and operations documentation`),
     // ─── CHAPTER 17 ───────────────────────────────────────────────────────────
     h1("Chapter 17: Database Schema Reference"),
     h2("17.1 Overview"),
-    p("PostgreSQL schema defined with Drizzle ORM in lib/db/src/schema and applied with 'pnpm --filter @workspace/db run push'. There is no company column: each company has its own database."),
+    p("PostgreSQL schema defined with Drizzle ORM in packages/db/src/schema and applied with 'pnpm --filter @workspace/db run push'. There is no company column: each company has its own database."),
 
     h2("17.2 assets"),
     table(
@@ -1110,8 +1137,14 @@ docs/                Architecture, API, security and operations documentation`),
       [
         ["brokers", "id, name, type (mqtt | rest_api | azure_iot | azure_event_hub), endpoint, status, connectedDevices, totalRequests, tags, mqttUsername, mqttPassword (encrypted), mqttTopic, mqttClientId, mappingRules, createdAt, updatedAt"],
         ["broker_events", "id, brokerId, brokerName, status, message, timestamp"],
-        ["api_clients", "id, name, description, clientId, clientSecretHash, projectId, ingestTokenHash, ingestTokenEnc, ingestTokenIssuedAt, tags, scopes, status, allowedIps, expiresAt, secretRotatedAt, totalRequests, lastUsedAt, createdAt, updatedAt"],
-        ["destinations", "id, name, description, endpoint, authType, token, secretKey, apiKeyHeader, basicUser, basicPass, eventTypes, enabled, lastSentAt, lastError, sendCount, createdAt, updatedAt"],
+        ["api_clients", "id, name, description, clientId, clientSecretHash, previousSecretHash, previousSecretExpiresAt, projectId, allowedAssetIds, maxRows, maxRangeDays, sandbox, template, ingestTokenHash, ingestTokenEnc, ingestTokenIssuedAt, tags, scopes, status, allowedIps, expiresAt, secretRotatedAt, totalRequests, lastUsedAt, createdAt, updatedAt"],
+        ["destinations", "id, name, description, endpoint, authType, token, secretKey, apiKeyHeader, basicUser, basicPass, eventTypes, deliveryMode (direct | queued), signatureEnabled, projectId, maxAttempts, enabled, lastSentAt, lastError, sendCount, createdAt, updatedAt"],
+        ["integration_events", "id, type, assetId, projectId, payload (JSONB), createdAt"],
+        ["destination_deliveries", "id, eventId, destinationId, eventType, status (pending | delivered | dead), attempts, nextAttemptAt, lastStatusCode, lastError, durationMs, deliveredAt, createdAt, updatedAt"],
+        ["api_access_tokens", "id, apiClientId, tokenHash, expiresAt, createdAt"],
+        ["api_idempotency_keys", "id, apiClientId, key, method, path, statusCode, body, createdAt"],
+        ["api_request_log", "id, apiClientId, method, path, statusCode, durationMs, ip, ts"],
+        ["pull_connectors", "id, name, type (rest | sql | modbus | opcua), description, projectId, enabled, intervalSec, config, secretEnc, lastRunAt, lastSuccessAt, lastStatus, lastError, runCount, recordsRead, createdAt, updatedAt"],
         ["seen_devices", "deviceId, lastSeen, count, matched, createdAt"],
       ]
     ),
@@ -1151,8 +1184,8 @@ docs/                Architecture, API, security and operations documentation`),
     code("text", "https://<platform-address>/api/<endpoint>"),
     ul([
       "Session - HttpOnly cookie created at sign-in. Writes (POST, PUT, PATCH, DELETE) also need the x-csrf-token header.",
-      "API key - Authorization: Bearer <secret> or X-API-Key: <secret>, for ingest and export routes.",
-      "Public - sign-in, activation, password reset, /healthz, /readyz, /export/health, /export/schema.",
+      "API key / OAuth - Authorization: Bearer <secret or nxat_ token> or X-API-Key: <secret>, for ingest, export and /v1 routes.",
+      "Public - sign-in, activation, password reset, /healthz, /readyz, /export/health, /export/schema, /v1/openapi.json, /v1/event-types, /oauth/token (authenticates client credentials).",
     ]),
 
     h2("18.2 Auth and Security"),
@@ -1243,6 +1276,12 @@ docs/                Architecture, API, security and operations documentation`),
         ["GET", "/api-clients/projects", "Projects a client can be assigned to"],
         ["PUT, DELETE", "/api-clients/:id", "Update / delete"],
         ["POST", "/api-clients/:id/rotate-secret, /regenerate-ingest-url, /revoke, /restore", "Client actions"],
+        ["POST", "/oauth/token", "Issue short-lived nxat_ access token (client_credentials grant)"],
+        ["GET", "/v1/openapi.json, /v1/event-types", "Third-party OpenAPI 3.1 contract and event type list"],
+        ["GET", "/v1/assets, /v1/assets/:id, /v1/assets/:id/telemetry, /v1/alarms, /v1/alarm-rules, /v1/events", "Third-party scoped read API"],
+        ["POST, PUT", "/v1/alarms/:id/acknowledge, /v1/assets/:id/attributes, /v1/assets/:id/maintenance", "Third-party scoped writes (Idempotency-Key + sandbox support)"],
+        ["GET, PUT, POST", "/integration/catalog, /integration/clients/*, /integration/destinations/*, /integration/deliveries/*, /integration/verify-signature", "Integration Hub management, delivery logs and HMAC checker"],
+        ["GET, POST, PUT, DELETE", "/integration/connectors, /integration/connectors/:id, /:id/test, /:id/run", "Pull connectors CRUD, dry-run test and manual trigger"],
       ]
     ),
 
@@ -1523,14 +1562,14 @@ docs/                Architecture, API, security and operations documentation`),
     h2("24.3 API Keys"),
     ol([
       "The key is read from Authorization: Bearer or X-API-Key.",
-      "Its SHA-256 hash is looked up; the client must be active and not expired.",
-      "The IP allowlist (addresses or CIDR) and the route's scope are checked.",
+      "Three forms are checked: short-lived OAuth tokens (nxat_ prefix in api_access_tokens), the current secret (SHA-256 hash lookup), or the previous secret during a rotation grace period.",
+      "The client must be active and not expired; IP allowlist (addresses or CIDR), scope, project limit and allowed_asset_ids are checked.",
       "Project-assigned clients are limited to their project.",
       "At most 1200 requests per minute per client (INGEST_RATE_LIMIT_RPM), then HTTP 429.",
     ]),
 
     h2("24.4 Authorization"),
-    p("artifacts/api-server/src/lib/rbac.ts defines roles, permissions and module defaults. middleware/authorize.ts holds a deny-by-default route table; lib/project-access.ts applies project access and lib/viz-access.ts applies dashboard ownership and shares. Every refusal is written to security_events."),
+    p("apps/api/src/modules/auth/rbac.ts defines roles, permissions and module defaults. apps/api/src/core/middleware/authorize.ts holds a deny-by-default route table; apps/api/src/modules/auth/project-access.ts applies project access and apps/api/src/modules/visualization/viz-access.ts applies dashboard ownership and shares. Every refusal is written to security_events."),
     code("text", `super_admin, company_admin, admin:
   view, manage_assets, manage_templates, manage_alarms, acknowledge_alarms,
   manage_users, manage_brokers, manage_destinations, manage_api_clients, manage_security
@@ -1565,8 +1604,9 @@ viewer: view`),
     p("event is 'triggered' or 'cleared'. Test webhook sends { event: 'test', ruleName, severity, metric, timestamp, source: 'iot-platform' } and reports the HTTP status (502 webhook_unreachable when the endpoint does not answer)."),
 
     h2("25.3 Destination Event"),
-    p("POST with Content-Type and the configured authentication header, 6-second timeout:"),
-    code("json", `{
+    p("Destinations support two delivery modes. Direct mode posts alarm raise/clear payloads immediately (6 s timeout) with the configured auth header. Queued mode delivers events from the integration_events outbox (10 s timeout):"),
+    code("json", `// Direct mode payload
+{
   "event": "alarm",
   "alarmEvent": "triggered",
   "alarmId": "uuid",
@@ -1579,6 +1619,18 @@ viewer: view`),
   "assetId": "uuid",
   "assetName": "Demo Pump",
   "timestamp": "2026-11-20T10:30:00.000Z"
+}
+
+// Queued mode envelope
+{
+  "id": "delivery-uuid",
+  "event": "alarm.triggered",
+  "eventId": 42,
+  "attempt": 1,
+  "createdAt": "2026-11-20T10:30:00.000Z",
+  "projectId": "project-uuid",
+  "assetId": "asset-uuid",
+  "data": { ... }
 }`),
     table(
       ["Auth type", "Header"],
@@ -1591,11 +1643,12 @@ viewer: view`),
     ),
     p("The destination Test button sends { event: 'test', source: 'iot-platform', timestamp, destinationId }."),
 
-    h2("25.4 Limitations"),
+    h2("25.4 Delivery Modes, Retries & HMAC Signing"),
     ul([
-      "No retries or delivery queue; a failed delivery is recorded as the destination's last error.",
-      "Destinations have no project setting and receive alarms from every project.",
-      "Only alarm events are forwarded; telemetry is not.",
+      "Direct mode sends once straight from ingest with no retry queue (rule webhooks also use fire-and-forget direct sends with no retry).",
+      "Queued mode (delivery-worker.service.ts, 5 s poll) retries failed deliveries after 30 s, 2 min, 10 min, 30 min, 2 h and 6 h, marking rows dead after max_attempts (default 6). Dead rows can be resent from the Delivery log tab.",
+      "Destinations can filter by project (project_id) and subscribe to alarm.*, asset.*, connector.error, group names or *.",
+      "When HMAC signing is enabled, sends include X-Nexus-Timestamp and X-Nexus-Signature = sha256=HMAC_SHA256(secret, timestamp + '.' + rawBody). Queued sends also include X-Nexus-Event and X-Nexus-Delivery (stable across retries for receiver deduplication).",
     ]),
     pb(),
 
@@ -1634,6 +1687,7 @@ viewer: view`),
         ["VITE_CLASSIC_REPORTS", "off", "true lists the classic Reports page in Data Studio again"],
         ["VITE_CLASSIC_AUDIT_LOG", "off", "true restores the earlier Audit Log page"],
         ["VITE_CLASSIC_LIVE_FEED", "off", "true restores the earlier Live Feed page"],
+        ["VITE_CLASSIC_INTEGRATION_HUB", "off", "true hides the new Integration Hub tabs (Access, Usage, Delivery, Delivery log, Pull connectors, API v1 reference, Webhook signatures, Alerts)"],
         ["VITE_DISABLE_PRO_WIDGETS", "off", "true hides the 104 Pro widgets"],
         ["VITE_DISABLE_PLANT_TWIN_3D", "off", "true offers only 2D twins"],
         ["VITE_DISABLE_NOTIFICATION_CHANNELS", "off", "true hides Email/WhatsApp/SMS and Notification Groups"],

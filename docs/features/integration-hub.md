@@ -22,7 +22,7 @@ Everything described here was added without changing what already existed:
 
 ## Events and delivery
 
-Business events go to an outbox, the `integration_events` table, through `emitIntegrationEvent` in `lib/integration/events.ts`. The event types are:
+Business events go to an outbox, the `integration_events` table, through `emitIntegrationEvent` in `apps/api/src/modules/integration/events.ts`. The event types are:
 
 - `alarm.triggered`
 - `alarm.cleared`
@@ -39,7 +39,7 @@ The function never throws, so an outbox problem cannot break ingest or an edit.
 How each mode delivers:
 
 - **Direct** is the original behaviour. `forwardToDestinations` sends alarm raised/cleared once, straight from ingest. Destinations in queued mode are skipped there, so nothing is sent twice.
-- **Queued** adds a `destination_deliveries` row per subscribed destination. `services/delivery-worker.ts` runs every 5 s and sends it.
+- **Queued** adds a `destination_deliveries` row per subscribed destination. `apps/api/src/modules/integration/delivery-worker.service.ts` runs every 5 s and sends it.
   - Each request times out after 10 s.
   - On failure it retries after 30 s, 2 min, 10 min, 30 min, 2 h and 6 h, then marks the delivery `dead` after `max_attempts` (default 6).
   - Resend puts a delivery back to `pending`.
@@ -80,11 +80,11 @@ Writes also:
 
 A **sandbox** client gets the answer a write would give and nothing changes. Ingest is answered by the `/validate` dry run, and a batch is counted.
 
-The v1 contract lives in `lib/integration/v1-openapi.ts`, separate from `lib/api-spec/openapi.yaml`. That file is the server ↔ SPA contract, and changes to the SPA must not change what third parties were given.
+The v1 contract lives in `apps/api/src/modules/integration/v1-openapi.ts`, separate from `packages/api-spec/openapi.yaml`. That file is the server ↔ SPA contract, and changes to the SPA must not change what third parties were given.
 
 ## Credentials
 
-The lookup is `findClientBySecret` in `lib/integration/client-auth.ts`. It accepts three forms:
+The lookup is `findClientBySecret` in `apps/api/src/modules/integration/client-auth.ts`. It accepts three forms:
 
 1. An OAuth token (`nxat_` prefix). Only these touch `api_access_tokens`.
 2. The current secret. This is unchanged.
@@ -100,7 +100,7 @@ Every request made with a credential is buffered in memory and written to `api_r
 
 ## Pull connectors
 
-`services/connectors.ts` checks every 5 s and runs enabled connectors whose interval has passed. Readings go through `processNormalised`, so attributes, calculated values and alarms apply, and the connector's project limits which assets it may write to.
+`apps/api/src/modules/integration/connectors.service.ts` checks every 5 s and runs enabled connectors whose interval has passed. Readings go through `processNormalised`, so attributes, calculated values and alarms apply, and the connector's project limits which assets it may write to.
 
 | Type | How it reads | Notes |
 |---|---|---|
@@ -122,10 +122,12 @@ A connector that starts failing emits `connector.error` once, not on every run.
 
 ## Files
 
-- Server:
-  - `lib/integration/` (events, signing, client-auth, idempotency, sandbox, v1-openapi)
-  - `services/delivery-worker.ts`, `services/connectors.ts`
-  - `routes/integration.ts`, `routes/v1.ts`
-  - Tests: `tests/integration-hub.test.ts`
-- Schema: `lib/db/src/schema/integrations.ts`, plus new columns on `api_clients` and `destinations`.
-- UI: `features/integrations/` (ApiClientsHub, DestinationsHub, ConnectionsHub, GuideHub, shared).
+- Server (`apps/api/src/modules/integration/`):
+  - Domain helpers & services: `events.ts`, `signing.ts`, `client-auth.ts`, `idempotency.ts`, `sandbox.ts`, `v1-openapi.ts`, `delivery-worker.service.ts`, `connectors.service.ts`
+  - Routes: `integration.routes.ts`, `v1.routes.ts`, `api-clients.routes.ts`, `destinations.routes.ts`, `export.routes.ts`
+  - Core helpers: `apps/api/src/core/{outbound-url,secret-box}.ts`, `apps/api/src/core/middleware/apiKeyAuth.ts`
+  - Tests: `apps/api/src/tests/{integration-hub,export-scope,p2-data}.test.ts`
+- Schema: `packages/db/src/schema/integrations.ts`, plus `packages/db/src/schema/api_clients.ts` and `packages/db/src/schema/destinations.ts`
+- UI (`apps/web/src/modules/integrations/`):
+  - Hub & classic views: `ApiClientsHub.tsx` / `ApiClients.tsx`, `DestinationsHub.tsx` / `Destinations.tsx`, `ConnectionsHub.tsx` / `IntegrationHub.tsx`, `GuideHub.tsx` / `NodeRedDocs.tsx`, `shared.tsx`
+  - In-app manual generators: `apps/web/src/modules/integrations/docs/{content,content_v11,content_v22,pdfGenerator,docxGenerator}.ts`
