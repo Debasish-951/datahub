@@ -384,7 +384,7 @@ export default function Visualization() {
 
   const treeControls = (
     <div className="border-b border-border shrink-0">
-      {/* Wraps rather than squeezing: this pane can be dragged down to ~11% of the
+      {/* Wraps rather than squeezing: this pane can be dragged down to ~17% of the
           window, where the search field would otherwise be crushed to its icon. */}
       <div className="flex flex-wrap items-center gap-1.5 px-3 py-2">
         {canModule("visualization", "write") && (
@@ -462,7 +462,7 @@ export default function Visualization() {
         <ResizablePanelGroup direction="horizontal" className="h-full">
           <ResizablePanel
             ref={treePanelRef}
-            defaultSize={14} minSize={11} maxSize={22}
+            defaultSize={20} minSize={17} maxSize={32}
             collapsible collapsedSize={0}
             onCollapse={() => setTreeCollapsed(true)}
             onExpand={() => setTreeCollapsed(false)}
@@ -508,7 +508,7 @@ export default function Visualization() {
             </div>
           </ResizablePanel>
           <ResizableHandle withHandle />
-          <ResizablePanel defaultSize={86}>
+          <ResizablePanel defaultSize={80}>
             <div className="relative h-full">
               <AssetVizPanel
                 nodeId={selId}

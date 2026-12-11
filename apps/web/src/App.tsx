@@ -318,6 +318,21 @@ function ProjectGate() {
     navigate(`~${APP_BASE}/p/${projects[0].id}${location}`, { replace: true });
   }, [loaded, vanished, projects, location, navigate]);
 
+  // If the installation has no projects at all (fresh database or all projects
+  // deleted) and the user landed on a stale `/p/<id>/...` URL (bookmark, old
+  // tab, or `?next=` after login), leave the dead `/p/<id>` prefix so the app
+  // renders unprefixed and the user can log in and create their first project.
+  useEffect(() => {
+    if (!loaded || !canListProjects || currentProject || projects.length > 0) return;
+    try {
+      if (currentProjectId && window.localStorage.getItem(LAST_PROJECT_KEY) === currentProjectId) {
+        window.localStorage.removeItem(LAST_PROJECT_KEY);
+      }
+    } catch { /* storage unavailable */ }
+    const targetPath = location && location !== "/" ? location : "/";
+    navigate(`~${APP_BASE}${targetPath}`, { replace: true });
+  }, [loaded, canListProjects, currentProject, currentProjectId, projects.length, location, navigate]);
+
   if (!loaded) return <Splash label="Opening project…" />;
 
   // The project list is unreadable for this user (no `assets` grant), so there
@@ -337,6 +352,11 @@ function ProjectGate() {
     // far better end state than an error page with no way forward.
     if (vanished) return <WorkspaceShell />;
 
+    // No projects exist in the system yet — the effect above redirects off the
+    // dead `/p/<id>` prefix into the unprefixed workspace so we don't strand
+    // the user on an error wall.
+    if (projects.length === 0) return <Splash label="Opening workspace…" />;
+
     return (
       <div className="flex min-h-screen w-full items-center justify-center p-6">
         <div className="max-w-md text-center">
@@ -345,18 +365,26 @@ function ProjectGate() {
             This project does not exist, or it has not been assigned to your
             account. Ask an administrator if you need access to it.
           </p>
-          {projects.length > 0 && (
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+            {projects.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                // `~` escapes the project base, so this leaves the dead prefix
+                // instead of appending to it. APP_BASE goes back on by hand.
+                onClick={() => navigate(`~${APP_BASE}/p/${projects[0].id}`)}
+              >
+                Open {projects[0].name}
+              </Button>
+            )}
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
-              className="mt-6"
-              // `~` escapes the project base, so this leaves the dead prefix
-              // instead of appending to it. APP_BASE goes back on by hand.
-              onClick={() => navigate(`~${APP_BASE}/p/${projects[0].id}`)}
+              onClick={() => navigate(`~${APP_BASE}/`)}
             >
-              Open {projects[0].name}
+              Go to Home
             </Button>
-          )}
+          </div>
         </div>
       </div>
     );
