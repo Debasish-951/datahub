@@ -343,18 +343,46 @@ function RotateDialog({
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="rounded-md bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 px-4 py-3 text-sm text-green-800 dark:text-green-300">
-              <p className="font-semibold mb-2 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> {issuedSecret ? "Endpoint created" : "Secret rotated successfully"}</p>
-              <p className="text-xs mb-3">Copy this now — it will <strong>not be shown again</strong> after closing this dialog.</p>
-              <div className="flex items-center gap-2 bg-white dark:bg-black/40 rounded border px-3 py-2">
-                <code className="font-mono text-xs text-foreground flex-1 break-all">{newSecret}</code>
-                <button
-                  onClick={() => { navigator.clipboard.writeText(newSecret); }}
-                  className="text-green-600 hover:text-green-800 shrink-0"
-                  title="Copy new secret"
-                >
-                  <Copy className="w-4 h-4" />
-                </button>
+            <div className="rounded-md bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 px-4 py-3 text-sm text-green-800 dark:text-green-300 space-y-3">
+              <div>
+                <p className="font-semibold mb-1 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> {issuedSecret ? "Endpoint created" : "Secret rotated successfully"}</p>
+                <p className="text-xs">Copy your credentials now — the API secret will <strong>not be shown again</strong> after closing this dialog.</p>
+              </div>
+              {issuedSecret && typeof client?.ingestUrlToken === "string" && client.ingestUrlToken.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-medium mb-1">Ready-to-paste Ingest URL (no header needed):</p>
+                  <div className="flex items-center gap-2 bg-white dark:bg-black/40 rounded border px-3 py-2">
+                    <code className="font-mono text-xs text-foreground flex-1 break-all">
+                      {`${window.location.origin}/api/ingest/e/${client.ingestUrlToken}/payload`}
+                    </code>
+                    <button
+                      onClick={() => {
+                        navigator.clipboard?.writeText(`${window.location.origin}/api/ingest/e/${client.ingestUrlToken}/payload`).catch(() => {});
+                        toast({ title: "Ingest URL copied" });
+                      }}
+                      className="text-green-600 hover:text-green-800 shrink-0"
+                      title="Copy paste-ready ingest URL"
+                    >
+                      <Copy className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div>
+                <p className="text-[11px] font-medium mb-1">API Secret (for <code className="font-mono">X-API-Key</code> header):</p>
+                <div className="flex items-center gap-2 bg-white dark:bg-black/40 rounded border px-3 py-2">
+                  <code className="font-mono text-xs text-foreground flex-1 break-all">{newSecret}</code>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard?.writeText(newSecret).catch(() => {});
+                      toast({ title: "Secret copied" });
+                    }}
+                    className="text-green-600 hover:text-green-800 shrink-0"
+                    title="Copy new secret"
+                  >
+                    <Copy className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             </div>
             <DialogFooter>
@@ -525,8 +553,15 @@ function CreateDialog({
       },
       {
         onSuccess: (created) => {
-          toast({ title: "API endpoint created" });
-          onCreated(created as unknown as Record<string, unknown>);
+          const rec = created as unknown as Record<string, unknown>;
+          const hasPasteUrl = typeof rec.ingestUrlToken === "string" && rec.ingestUrlToken.length > 0;
+          toast({
+            title: "API endpoint created",
+            description: hasPasteUrl
+              ? "Go to Integration Hub → Broker to copy its ready-to-use ingest URL."
+              : undefined,
+          });
+          onCreated(rec);
           form.reset();
         },
         onError: (err) => toast({ title: "Failed to create client", description: err instanceof Error ? err.message : undefined, variant: "destructive" }),
@@ -1072,8 +1107,12 @@ export default function ApiClients() {
           invalidate();
           setCreateOpen(false);
           setExpandedId(created.id as string);
-          // The server returns the secret exactly once; show it now or it is lost.
-          if (typeof created.clientSecret === "string" && created.clientSecret) setCreatedClient(created);
+          // Ingest-only endpoints get a self-authenticating URL in Broker automatically,
+          // so only header-authenticated clients (read/export/admin) need the one-time secret popup.
+          const hasPasteUrl = typeof created.ingestUrlToken === "string" && created.ingestUrlToken.length > 0;
+          if (!hasPasteUrl && typeof created.clientSecret === "string" && created.clientSecret) {
+            setCreatedClient(created);
+          }
         }}
       />
 

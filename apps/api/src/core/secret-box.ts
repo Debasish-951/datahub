@@ -1,4 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { getSecret } from "./secrets";
 import { logger } from "./logger";
 
@@ -105,7 +107,7 @@ export function initSecretBox(): void {
   // Retired keys, for decrypt-only.
   for (const envName of Object.keys(process.env)) {
     const m = /^SECRETS_ENC_KEY_([A-Za-z0-9_-]+)$/.exec(envName);
-    if (!m || m[1] === "ID") continue;
+    if (!m || m[1] === "ID" || m[1] === "FILE") continue;
     const id = m[1];
     if (keyRing.has(id)) continue;
     const value = getSecret(envName);
@@ -123,6 +125,28 @@ export function initSecretBox(): void {
       "Set SECRETS_ENC_KEY (or SECRETS_ENC_KEY_FILE), or set SECRETS_ALLOW_PLAINTEXT=true to accept the risk deliberately.",
     );
   }
+  if (!currentKey && process.env.NODE_ENV !== "production" && process.env.SECRETS_ALLOW_PLAINTEXT !== "true") {
+    // In local development, auto-provision a persistent 256-bit key inside the
+    // gitignored var/ directory so paste-ready ingest URLs and encrypted broker
+    // / destination credentials work out of the box without plaintext storage.
+    try {
+      const devKeyPath = path.resolve(process.cwd(), "var/.dev-secrets.key");
+      let devRaw = existsSync(devKeyPath) ? readFileSync(devKeyPath, "utf8").trim() : "";
+      if (!devRaw) {
+        mkdirSync(path.dirname(devKeyPath), { recursive: true, mode: 0o700 });
+        devRaw = randomBytes(KEY_BYTES).toString("base64");
+        writeFileSync(devKeyPath, `${devRaw}\n`, { encoding: "utf8", mode: 0o600 });
+      }
+      const devKey = parseKey("DEV_SECRETS_KEY", devRaw);
+      if (devKey) {
+        currentKey = { id: keyId, key: devKey };
+        keyRing.set(keyId, devKey);
+      }
+    } catch (err) {
+      logger.warn({ err: (err as Error).message }, "Failed to initialise local dev encryption key");
+    }
+  }
+
   if (!currentKey) {
     logger.warn(
       "SECRETS_ENC_KEY is not set — webhook tokens and MQTT passwords will be stored in clear. " +

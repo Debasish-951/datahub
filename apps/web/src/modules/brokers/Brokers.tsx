@@ -248,6 +248,15 @@ function IngestEndpointPanel() {
                       </Link>{" "}
                       stops the old one immediately.
                     </p>
+                  ) : c.scopes?.length === 1 && c.scopes[0] === "ingest:write" ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      This endpoint has no paste-ready URL token yet, so it currently needs{" "}
+                      <code className="font-mono text-foreground/80">X-API-Key: &lt;secret&gt;</code>.{" "}
+                      <Link href="/api-clients" className="underline decoration-dotted hover:text-foreground">
+                        Click Regenerate ingest URL
+                      </Link>{" "}
+                      to get a one-click URL with no header needed.
+                    </p>
                   ) : (
                     <p className="text-[11px] text-muted-foreground">
                       This endpoint has no copy-and-paste URL, so it needs a header —{" "}
