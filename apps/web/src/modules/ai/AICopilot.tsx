@@ -162,9 +162,11 @@ export default function AICopilot() {
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setMessages([...next, { role: "assistant", content: data.error ?? "Request failed.", error: true }]);
+        setMessages([...next, { role: "assistant", content: data?.error ?? `Request failed (HTTP ${res.status}).`, error: true }]);
+      } else if (!data) {
+        setMessages([...next, { role: "assistant", content: "Received a non-JSON response from the server.", error: true }]);
       } else {
         setMessages([...next, { role: "assistant", content: data.answer ?? "(no answer)", steps: data.steps }]);
       }

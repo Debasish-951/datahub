@@ -11,6 +11,8 @@ import {
   usersTable, telemetryTable,
 } from "@workspace/db";
 import { PLANT_TIME_ZONE, startOfZoneDay, startOfZoneHour, zoneDateKey } from "../../core/plant-time";
+import { hasModuleAccess } from "../auth/rbac";
+import { assetScope } from "../auth/project-access";
 
 const router: IRouter = Router();
 
@@ -201,7 +203,14 @@ router.get("/dashboard/attention", validate({ query: AttentionQuery }), async (r
   const staleCutoff = new Date(now - staleMinutes * 60_000);
   const keyCutoff = new Date(now + keyExpiryDays * 86_400_000);
 
-  const openAlarms = await db
+  const access = req.principal?.access;
+  const canReadAlarms = !access || hasModuleAccess(access, "alarms", "read");
+  const canReadApiClients = !access || hasModuleAccess(access, "api_clients", "read");
+  const scopeIds = await assetScope(req);
+  const allowedAssetIds = scopeIds ? [...scopeIds.assetIds] : null;
+  const hasAllowedAssets = allowedAssetIds === null || allowedAssetIds.length > 0;
+
+  const openAlarms = canReadAlarms && hasAllowedAssets ? await db
     .select({
       id: alarmsTable.id, name: alarmsTable.name, assetId: alarmsTable.assetId,
       assetName: alarmsTable.assetName, severity: alarmsTable.severity,
@@ -209,39 +218,45 @@ router.get("/dashboard/attention", validate({ query: AttentionQuery }), async (r
       alarmClass: alarmsTable.alarmClass, ruleId: alarmsTable.ruleId,
     })
     .from(alarmsTable)
-    .where(eq(alarmsTable.status, "active"))
+    .where(allowedAssetIds
+      ? and(eq(alarmsTable.status, "active"), inArray(alarmsTable.assetId, allowedAssetIds))
+      : eq(alarmsTable.status, "active"))
     .orderBy(desc(alarmsTable.triggeredAt))
-    .limit(200);
+    .limit(200) : [];
 
-  const acknowledged = await db
+  const acknowledged = canReadAlarms && hasAllowedAssets ? await db
     .select({
       id: alarmsTable.id, name: alarmsTable.name, assetId: alarmsTable.assetId,
       assetName: alarmsTable.assetName, severity: alarmsTable.severity,
       triggeredAt: alarmsTable.triggeredAt, acknowledgedAt: alarmsTable.acknowledgedAt,
     })
     .from(alarmsTable)
-    .where(eq(alarmsTable.status, "acknowledged"))
+    .where(allowedAssetIds
+      ? and(eq(alarmsTable.status, "acknowledged"), inArray(alarmsTable.assetId, allowedAssetIds))
+      : eq(alarmsTable.status, "acknowledged"))
     .orderBy(desc(alarmsTable.acknowledgedAt))
-    .limit(20);
+    .limit(20) : [];
 
   // "Today" in the plant's time zone, not the API host's.
   const midnight = startOfZoneDay(new Date());
-  const clearedToday = await db
+  const clearedToday = canReadAlarms && hasAllowedAssets ? await db
     .select({
       id: alarmsTable.id, name: alarmsTable.name, assetName: alarmsTable.assetName,
       severity: alarmsTable.severity, triggeredAt: alarmsTable.triggeredAt,
       clearedAt: alarmsTable.clearedAt,
     })
     .from(alarmsTable)
-    .where(and(eq(alarmsTable.status, "cleared"), gte(alarmsTable.clearedAt, midnight)))
+    .where(allowedAssetIds
+      ? and(eq(alarmsTable.status, "cleared"), gte(alarmsTable.clearedAt, midnight), inArray(alarmsTable.assetId, allowedAssetIds))
+      : and(eq(alarmsTable.status, "cleared"), gte(alarmsTable.clearedAt, midnight)))
     .orderBy(desc(alarmsTable.clearedAt))
-    .limit(20);
+    .limit(20) : [];
 
   // LATERAL rather than GROUP BY: this rides idx_telemetry_asset_ts and touches
   // one row per asset. A `MAX(timestamp) … GROUP BY asset_id` over the whole
   // telemetry table is the same answer via a sequential scan, and telemetry is
   // the one table here that grows without bound.
-  const stale = await db.execute<{
+  const stale = hasAllowedAssets ? await db.execute<{
     id: string; name: string; identifier: string | null; last_seen: string | null;
   }>(sql`
     SELECT a.id, a.name, a.identifier, ls.ts AS last_seen
@@ -252,41 +267,45 @@ router.get("/dashboard/attention", validate({ query: AttentionQuery }), async (r
     ) ls ON true
     WHERE a.identifier IS NOT NULL
       AND a.maintenance_mode = false
+      ${allowedAssetIds ? sql`AND a.id = ANY(${allowedAssetIds}::uuid[])` : sql``}
       AND (ls.ts IS NULL OR ls.ts < ${staleCutoff})
     ORDER BY ls.ts DESC NULLS LAST
     LIMIT 50
-  `);
+  `) : { rows: [] };
 
   // Checked against assets.identifier rather than seen_devices.matched: the flag
   // is written at ingest and can drift once an asset is created afterwards, and
   // a stale flag here would show a device as unbound forever. Exact,
   // case-sensitive comparison — the same rule ingest uses to attribute
   // telemetry, so this reports precisely what ingest is discarding.
-  const unbound = await db.execute<{ device_id: string; last_seen: string; count: number }>(sql`
+  const unbound = !access?.restrictProjects ? await db.execute<{ device_id: string; last_seen: string; count: number }>(sql`
     SELECT d.device_id, d.last_seen, d.count
     FROM seen_devices d
     WHERE NOT EXISTS (SELECT 1 FROM assets a WHERE a.identifier = d.device_id)
     ORDER BY d.last_seen DESC
     LIMIT 20
-  `);
+  `) : { rows: [] };
 
   // Counted separately: the list above stops at 200, and counting that list
   // capped every figure at 200.
-  const activeBySeverity = await db
+  const activeBySeverity = canReadAlarms && hasAllowedAssets ? await db
     .select({ severity: alarmsTable.severity, count: sql<number>`count(*)::int` })
     .from(alarmsTable)
-    .where(eq(alarmsTable.status, "active"))
-    .groupBy(alarmsTable.severity);
+    .where(allowedAssetIds
+      ? and(eq(alarmsTable.status, "active"), inArray(alarmsTable.assetId, allowedAssetIds))
+      : eq(alarmsTable.status, "active"))
+    .groupBy(alarmsTable.severity) : [];
   const severityCount = (sev: string) => activeBySeverity.find((r) => r.severity === sev)?.count ?? 0;
   const activeAlarmTotal = activeBySeverity.reduce((sum, r) => sum + r.count, 0);
 
-  const expiringKeys = await db.execute<{ id: string; name: string; expires_at: string }>(sql`
+  const expiringKeys = canReadApiClients ? await db.execute<{ id: string; name: string; expires_at: string }>(sql`
     SELECT id, name, expires_at
     FROM api_clients
     WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at < ${keyCutoff}
+      ${access?.restrictProjects ? sql`AND project_id = ANY(${access.allowedProjects}::uuid[])` : sql``}
     ORDER BY expires_at ASC
     LIMIT 20
-  `);
+  `) : { rows: [] };
 
   type Item = {
     kind: "alarm" | "stale" | "unbound_device" | "api_key";

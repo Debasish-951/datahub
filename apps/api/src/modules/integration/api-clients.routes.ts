@@ -14,7 +14,7 @@ import { logActivity } from "../audit/activity-log.routes";
 import { diffFields } from "../audit/audit-core";
 import { recordSecurityEvent, type SecurityEventType } from "../auth/security-log";
 import { normaliseAllowlist } from "../../core/middleware/apiKeyAuth";
-import { ungrantableScopes, canCreateApiClients } from "../auth/rbac";
+import { ungrantableScopes, canCreateApiClients, API_SCOPE_ALL } from "../auth/rbac";
 import {
   issueIngestToken, revealIngestToken, assertUrlTokenAllowed, INGEST_SCOPE,
 } from "../auth/ingest-token";
@@ -78,24 +78,30 @@ function refuseUnassigned(req: Request, res: Response, apiClientId: string | nul
  */
 async function refuseIfOutOfScope(req: Request, res: Response, id: string): Promise<boolean> {
   const { restricted, allowed } = projectFilter(req);
-  if (!restricted) return false;
+  const access = req.principal?.access;
+  if (!restricted && !access) return false;
 
   const [client] = await db
-    .select({ projectId: apiClientsTable.projectId })
+    .select({ projectId: apiClientsTable.projectId, scopes: apiClientsTable.scopes })
     .from(apiClientsTable)
     .where(eq(apiClientsTable.id, id));
 
+  if (!client) return false;
+
   // Unassigned (platform-wide) clients are out of scope for a restricted user
   // too — the same rule the list route applies.
-  if (client && client.projectId && allowed.has(client.projectId)) return false;
+  const outOfProject = restricted && !(client.projectId && allowed.has(client.projectId));
+  const effectiveScopes = client.scopes.length > 0 ? client.scopes : [API_SCOPE_ALL];
+  const aboveCeiling = !!access && ungrantableScopes(access, effectiveScopes).length > 0;
+  if (!outOfProject && !aboveCeiling) return false;
 
   recordSecurityEvent({
     type: "authz.denied",
     outcome: "failure",
-    reason: "out_of_project_scope",
+    reason: outOfProject ? "out_of_project_scope" : "scope_ceiling_exceeded",
     userId: req.principal?.user.id ?? null,
     username: req.principal?.user.username ?? null,
-    detail: { apiClientId: id, clientProjectId: client?.projectId ?? null },
+    detail: { apiClientId: id, clientProjectId: client.projectId ?? null },
     req,
   });
   res.status(404).json({ error: "API client not found", code: "not_found" });
@@ -385,14 +391,8 @@ router.put("/api-clients/:id", async (req, res): Promise<void> => {
       });
       return;
     }
-    const [current] = await db
-      .select({ scopes: apiClientsTable.scopes })
-      .from(apiClientsTable)
-      .where(eq(apiClientsTable.id, params.data.id));
-    // Only scopes being ADDED are checked, so an engineer can still rename or
-    // narrow a key an administrator created with wider scopes.
-    const added = parsed.data.scopes.filter((s) => !(current?.scopes ?? []).includes(s));
-    const denied = ungrantableScopes(access, added);
+    // Every requested scope must stay within the caller's grantable ceiling.
+    const denied = ungrantableScopes(access, parsed.data.scopes);
     if (denied.length > 0) {
       recordSecurityEvent({
         type: "authz.denied",

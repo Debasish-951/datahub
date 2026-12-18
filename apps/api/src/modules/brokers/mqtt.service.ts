@@ -1,4 +1,5 @@
 import { decryptSecret } from "../../core/secret-box";
+import { assertConnectorHost } from "../integration/connectors.service";
 /**
  * MQTT Subscriber Service
  * Reads MQTT brokers from the database, subscribes to their configured topics,
@@ -13,6 +14,10 @@ import { and, eq, sql } from "drizzle-orm";
 import { normalise, processNormalised } from "../ingest/ingest.routes.js";
 import { recordIngestRejection } from "../ingest/ingest-rejections.service.js";
 import { broadcast } from "../../core/ws-broadcast.js";
+import { checkJsonStructure } from "../../core/validation.js";
+
+const MAX_MQTT_BYTES = 1_048_576;
+const PROTO_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const activeClients: Map<string, ReturnType<typeof mqtt.connect>> = new Map();
 
@@ -88,6 +93,22 @@ export async function startMqttSubscribers(onlyId?: string): Promise<void> {
       options.reconnectPeriod = 5000;
       options.connectTimeout = 10000;
 
+      let endpointUrl: URL;
+      try { endpointUrl = new URL(broker.endpoint); } catch {
+        console.error(`[MQTT] Skipping ${broker.name}: invalid endpoint URL`);
+        continue;
+      }
+      if (!["mqtt:", "mqtts:", "ws:", "wss:"].includes(endpointUrl.protocol)) {
+        console.error(`[MQTT] Skipping ${broker.name}: unsupported protocol ${endpointUrl.protocol}`);
+        continue;
+      }
+      try {
+        await assertConnectorHost(endpointUrl.hostname);
+      } catch (err: any) {
+        console.error(`[MQTT] Refusing unsafe host for ${broker.name}:`, err?.message ?? err);
+        continue;
+      }
+
       const client = mqtt.connect(broker.endpoint, options);
       activeClients.set(broker.id, client);
 
@@ -116,13 +137,26 @@ export async function startMqttSubscribers(onlyId?: string): Promise<void> {
 
       const processMessage = async (payload: Buffer | string): Promise<void> => {
         try {
+          const byteLen = typeof payload === "string" ? Buffer.byteLength(payload, "utf8") : payload.byteLength;
+          if (byteLen > MAX_MQTT_BYTES) {
+            recordIngestRejection({ source: "mqtt", route: `mqtt:${broker.name}`, status: 413, code: "payload_too_large", message: "MQTT message exceeded 1 MB limit.", client: broker.name });
+            return;
+          }
           const body = JSON.parse(payload.toString()) as Record<string, unknown>;
+          const structCheck = checkJsonStructure(body);
+          if (!structCheck.ok) {
+            recordIngestRejection({ source: "mqtt", route: `mqtt:${broker.name}`, status: 400, code: "malformed_body", message: structCheck.error ?? "Malformed MQTT JSON payload.", client: broker.name });
+            return;
+          }
           // Apply mapping rules: rename fields before normalisation
           const mappingRules = (broker.mappingRules ?? []) as Array<{ from: string; to: string }>;
           if (mappingRules.length > 0 && typeof body.data === "object" && body.data) {
             const data = body.data as Record<string, unknown>;
             for (const rule of mappingRules) {
-              if (rule.from in data) { data[rule.to] = data[rule.from]; delete data[rule.from]; }
+              if (rule.from && rule.to && !PROTO_KEYS.has(rule.from) && !PROTO_KEYS.has(rule.to) && Object.hasOwn(data, rule.from)) {
+                data[rule.to] = data[rule.from];
+                delete data[rule.from];
+              }
             }
           }
           // Ensure deviceId is set

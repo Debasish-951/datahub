@@ -22,7 +22,7 @@ export const activityLogsSeq = pgSequence("activity_logs_seq");
 export const activityLogsTable = pgTable("activity_logs", {
   id: uuid("id").primaryKey().defaultRandom(),
   /** Insertion order; the hash chain follows it. */
-  seq: bigint("seq", { mode: "number" }).default(sql`nextval('activity_logs_seq')`),
+  seq: bigint("seq", { mode: "number" }).notNull().default(sql`nextval('activity_logs_seq')`),
   action: text("action").notNull(),
   category: text("category").notNull(),
   actorName: text("actor_name").notNull().default("system"),
@@ -54,6 +54,7 @@ export const activityLogsTable = pgTable("activity_logs", {
   index("activity_logs_category_idx").on(table.category),
   index("activity_logs_action_idx").on(table.action),
   index("activity_logs_target_idx").on(table.targetId),
+  index("activity_logs_asset_idx").on(table.assetId),
   index("activity_logs_project_idx").on(table.projectId),
 ]);
 

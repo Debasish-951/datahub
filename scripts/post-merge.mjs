@@ -11,4 +11,4 @@ function run(cmd) {
 }
 
 run("pnpm install --frozen-lockfile");
-run("pnpm --filter db push");
+run("pnpm --filter @workspace/db push");

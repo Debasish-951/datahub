@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { eq } from "drizzle-orm";
-import { db, destinationsTable, brokersTable } from "@workspace/db";
+import { db, destinationsTable, brokersTable, apiClientsTable, pullConnectorsTable } from "@workspace/db";
 import { initSecretBox, encryptionEnabled, isEncrypted, decryptSecret, encryptSecret, keyRingStatus } from "../core/secret-box";
 
 /**
@@ -63,6 +63,30 @@ const TARGETS: Target[] = [
     },
     async save(id, values) {
       await db.update(brokersTable).set(values).where(eq(brokersTable.id, id));
+    },
+  },
+  {
+    label: "api_clients",
+    fields: ["ingestTokenEnc"],
+    context: () => "api_clients.ingest_token",
+    async load() {
+      const rows = await db.select().from(apiClientsTable);
+      return rows.map((r) => ({ id: r.id, values: { ingestTokenEnc: r.ingestTokenEnc } }));
+    },
+    async save(id, values) {
+      await db.update(apiClientsTable).set(values).where(eq(apiClientsTable.id, id));
+    },
+  },
+  {
+    label: "pull_connectors",
+    fields: ["secretEnc"],
+    context: () => "pull_connectors.secret",
+    async load() {
+      const rows = await db.select().from(pullConnectorsTable);
+      return rows.map((r) => ({ id: r.id, values: { secretEnc: r.secretEnc } }));
+    },
+    async save(id, values) {
+      await db.update(pullConnectorsTable).set(values).where(eq(pullConnectorsTable.id, id));
     },
   },
 ];

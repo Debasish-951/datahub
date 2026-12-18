@@ -187,6 +187,10 @@ router.get("/plant-twins/:id", validate({ params: PlantTwinParams }), async (req
 router.post("/plant-twins", validate({ body: CreatePlantTwinBody, jsonLimits: SCENE_LIMITS }), async (req, res): Promise<void> => {
   const body = req.body as z.infer<typeof CreatePlantTwinBody>;
   const projectId = body.projectId ?? null;
+  if (!projectId && req.principal?.access.restrictProjects) {
+    deny(req, res, "plant_twin_project_denied", "Restricted accounts must assign a twin to an allowed project.");
+    return;
+  }
   if (projectId && !(await canUseProject(req, projectId))) {
     deny(req, res, "plant_twin_project_denied", "You cannot add a twin to that project.");
     return;
@@ -213,6 +217,10 @@ router.put("/plant-twins/:id", validate({ params: PlantTwinParams, body: UpdateP
   const [row] = await db.select().from(plantTwinsTable).where(eq(plantTwinsTable.id, id));
   if (!row || !(await canSee(req, row))) { res.status(404).json({ error: "Twin not found" }); return; }
   if (!canEdit(req, row)) { deny(req, res, "plant_twin_edit_denied", "Only the owner or an administrator can change this twin."); return; }
+  if (body.projectId === null && req.principal?.access.restrictProjects) {
+    deny(req, res, "plant_twin_project_denied", "Restricted accounts cannot make a twin unassigned.");
+    return;
+  }
   if (body.projectId && body.projectId !== row.projectId && !(await canUseProject(req, body.projectId))) {
     deny(req, res, "plant_twin_project_denied", "You cannot move this twin to that project.");
     return;
@@ -250,15 +258,17 @@ router.delete("/plant-twins/:id", validate({ params: PlantTwinParams }), async (
   const [row] = await db.select().from(plantTwinsTable).where(eq(plantTwinsTable.id, id));
   if (!row || !(await canSee(req, row))) { res.status(404).json({ error: "Twin not found" }); return; }
   if (!canEdit(req, row)) { deny(req, res, "plant_twin_delete_denied", "Only the owner or an administrator can delete this twin."); return; }
-  await db.delete(plantTwinsTable).where(eq(plantTwinsTable.id, id));
-  // Deleting a folder keeps what was inside it: its twins and subfolders move up one level.
-  if (kindOf(row.scene) === "folder") {
-    const up = parentOf(row.scene);
-    const children = (await db.select().from(plantTwinsTable)).filter((r) => parentOf(r.scene) === id);
-    for (const c of children) {
-      await db.update(plantTwinsTable).set({ scene: { ...((c.scene ?? {}) as Record<string, unknown>), parent: up } }).where(eq(plantTwinsTable.id, c.id));
+  await db.transaction(async (tx) => {
+    await tx.delete(plantTwinsTable).where(eq(plantTwinsTable.id, id));
+    // Deleting a folder keeps what was inside it: its twins and subfolders move up one level.
+    if (kindOf(row.scene) === "folder") {
+      const up = parentOf(row.scene);
+      const children = (await tx.select().from(plantTwinsTable)).filter((r) => parentOf(r.scene) === id);
+      for (const c of children) {
+        await tx.update(plantTwinsTable).set({ scene: { ...((c.scene ?? {}) as Record<string, unknown>), parent: up } }).where(eq(plantTwinsTable.id, c.id));
+      }
     }
-  }
+  });
   await logActivity("plant_twin.deleted", "visualization", id, row.name, null, req);
   res.status(204).end();
 });

@@ -53,6 +53,8 @@ export const uploadsTable = pgTable(
     /** Who uploaded it — every file is attributable. */
     uploadedBy: uuid("uploaded_by"),
     uploadedByName: text("uploaded_by_name"),
+    /** Optional owning project for project-scoped listing/access control. */
+    projectId: uuid("project_id"),
 
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -65,6 +65,7 @@ export const apiAccessTokensTable = pgTable("api_access_tokens", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("api_access_tokens_hash_idx").on(t.tokenHash),
+  index("api_access_tokens_client_idx").on(t.apiClientId),
   index("api_access_tokens_expires_idx").on(t.expiresAt),
 ]);
 
@@ -122,7 +123,9 @@ export const pullConnectorsTable = pgTable("pull_connectors", {
   recordsRead: integer("records_read").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
-});
+}, (t) => [
+  index("pull_connectors_enabled_idx").on(t.enabled),
+]);
 
 export type IntegrationEvent = typeof integrationEventsTable.$inferSelect;
 export type DestinationDelivery = typeof destinationDeliveriesTable.$inferSelect;

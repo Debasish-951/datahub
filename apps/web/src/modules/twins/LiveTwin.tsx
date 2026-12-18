@@ -289,7 +289,9 @@ function ImageTwins({ modeSwitch, link, onList, embedded }: {
                     <Input placeholder="Paste an image URL…" className="h-9 text-sm"
                       onKeyDown={(e) => {
                         const v = (e.target as HTMLInputElement).value.trim();
-                        if (e.key === "Enter" && v) updateTwin(twin.id, { image: v });
+                        if (e.key === "Enter" && v && ((v.startsWith("/") && !v.startsWith("//")) || /^https?:\/\//i.test(v) || /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(v))) {
+                          updateTwin(twin.id, { image: v });
+                        }
                       }} />
                     {media.length > 0 && (
                       <>

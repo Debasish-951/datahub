@@ -20,6 +20,8 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, rename, stat, unlink } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
+import { PassThrough } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { pool, db, dataArchivesTable, dataHoldsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { logger } from "../../core/logger";
@@ -151,7 +153,36 @@ export async function restoreArchive(id: string, by: string): Promise<{ inserted
   const [a] = await db.select().from(dataArchivesTable).where(eq(dataArchivesTable.id, id));
   if (!a) throw Object.assign(new Error("Archive not found"), { status: 404 });
   const file = archiveFilePath(a.path);
-  const rl = createInterface({ input: createReadStream(file).pipe(createGunzip()), crlfDelay: Infinity });
+  try {
+    await stat(file);
+  } catch {
+    throw Object.assign(new Error("The archive file is no longer in the archive folder."), { status: 410, code: "archive_file_missing" });
+  }
+
+  // Verify SHA-256 integrity before inserting any rows into telemetry.
+  if (a.sha256) {
+    const hash = createHash("sha256");
+    const hasher = new PassThrough();
+    hasher.on("data", (chunk: Buffer) => hash.update(chunk));
+    await pipeline(createReadStream(file), hasher);
+    if (hash.digest("hex") !== a.sha256) {
+      throw Object.assign(new Error("Archive checksum mismatch — file may be corrupt or tampered with."), { status: 422, code: "archive_checksum_mismatch" });
+    }
+  }
+
+  // Place the protective legal hold before restoring rows so concurrent pruning cannot delete them.
+  const start = dayStart(a.day);
+  const [hold] = await db.insert(dataHoldsTable).values({
+    name: `Restored archive ${a.day}`,
+    reason: "Readings restored from the archive. Release this hold to let pruning delete them again.",
+    fromTs: start, toTs: new Date(start.getTime() + DAY - 1), createdBy: by,
+  }).returning();
+
+  const gunzip = createGunzip();
+  const src = createReadStream(file);
+  const pass = new PassThrough();
+  const pipeDone = pipeline(src, gunzip, pass);
+  const rl = createInterface({ input: pass, crlfDelay: Infinity });
   let batch: Array<Record<string, unknown>> = [];
   let inserted = 0;
   const flush = async () => {
@@ -167,18 +198,21 @@ export async function restoreArchive(id: string, by: string): Promise<{ inserted
     inserted += res.rowCount ?? 0;
     batch = [];
   };
-  for await (const line of rl) {
-    if (!line.trim()) continue;
-    batch.push(JSON.parse(line));
-    if (batch.length >= 1000) await flush();
+  try {
+    for await (const line of rl) {
+      if (!line.trim()) continue;
+      batch.push(JSON.parse(line));
+      if (batch.length >= 1000) await flush();
+    }
+    await pipeDone;
+    await flush();
+  } catch (err) {
+    rl.close();
+    src.destroy();
+    gunzip.destroy();
+    await pipeDone.catch(() => {});
+    throw err;
   }
-  await flush();
-  const start = dayStart(a.day);
-  const [hold] = await db.insert(dataHoldsTable).values({
-    name: `Restored archive ${a.day}`,
-    reason: "Readings restored from the archive. Release this hold to let pruning delete them again.",
-    fromTs: start, toTs: new Date(start.getTime() + DAY - 1), createdBy: by,
-  }).returning();
   await db.update(dataArchivesTable).set({ restoredAt: new Date(), restoredBy: by, restoredRows: inserted }).where(eq(dataArchivesTable.id, id));
   return { inserted, holdId: hold.id };
 }

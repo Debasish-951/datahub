@@ -83,6 +83,18 @@ async function pendingInvitationMap(userIds: string[]): Promise<Map<string, Date
  * Returns true when the request has been answered and the caller must stop.
  */
 export function refuseIfOutranked(req: Request, res: Response, target: Pick<User, "id" | "role">): boolean {
+  if (req.principal?.access.restrictProjects) {
+    recordSecurityEvent({
+      type: "authz.denied", outcome: "failure", reason: "project_restricted_admin_forbidden",
+      userId: req.principal.user.id, username: req.principal.user.username,
+      detail: { targetUserId: target.id }, req,
+    });
+    res.status(403).json({
+      error: "Project-restricted accounts cannot administer other users.",
+      code: "project_restricted_admin_forbidden",
+    });
+    return true;
+  }
   const actorRole = req.principal?.user.role;
   if (canActOnRole(actorRole, target.role)) return false;
 
@@ -168,6 +180,13 @@ router.get("/users/:id", async (req, res): Promise<void> => {
  *     are stored on the row (previously they lived in the admin's localStorage).
  */
 router.post("/users", async (req, res): Promise<void> => {
+  if (req.principal?.access.restrictProjects) {
+    res.status(403).json({
+      error: "Project-restricted accounts cannot invite or create users.",
+      code: "project_restricted_admin_forbidden",
+    });
+    return;
+  }
   const parsed = CreateUserBody.safeParse(req.body);
   if (!parsed.success) { respondInvalid(req, res, parsed.error); return; }
 

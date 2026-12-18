@@ -1,6 +1,7 @@
 import { aggregateTelemetryWithMeta } from "./telemetry-aggregate";
 import { auditRetentionDays, pruneAuditLog } from "../audit/audit-store";
 import { PLANT_TIME_ZONE } from "../../core/plant-time";
+import { csvCell } from "../../core/validation";
 import { Router, type IRouter, type Request } from "express";
 import { statfs } from "node:fs/promises";
 import { z } from "zod";
@@ -449,13 +450,18 @@ async function requestApproval(req: Request, kind: string, payload: unknown, sum
 }
 
 /** Create or update a policy. Used directly and when an approved request is carried out. */
-export async function applyPolicyChange(op: "create" | "update", id: string | null, body: Record<string, unknown>, req?: Request) {
+export async function applyPolicyChange(op: "create" | "update" | "delete", id: string | null, body: Record<string, unknown>, req?: Request) {
   if (op === "create") {
     const b = body as z.infer<typeof RetentionBody>;
     const [policy] = await db.insert(dataRetentionTable).values({
       name: b.name, assetId: b.assetId ?? null, metric: b.metric ?? null, retentionDays: b.retentionDays, enabled: b.enabled !== false,
     }).returning();
     await logActivity("retention.created", "system", policy.id, policy.name, describePolicy(policy), req);
+    return policy;
+  }
+  if (op === "delete") {
+    const [policy] = await db.delete(dataRetentionTable).where(eq(dataRetentionTable.id, id!)).returning();
+    if (policy) await logActivity("retention.deleted", "system", policy.id, policy.name, describePolicy(policy), req);
     return policy;
   }
   const b = body as z.infer<typeof UpdateRetentionBody>;
@@ -532,7 +538,6 @@ router.get("/system/retention/runs/:id/report", validate({ params: IdParams }), 
   const { id } = req.params as unknown as z.infer<typeof IdParams>;
   const [run] = await db.select().from(retentionRunsTable).where(eq(retentionRunsTable.id, id));
   if (!run) { res.status(404).json({ error: "Run not found" }); return; }
-  const esc = (v: unknown) => { const t = v === null || v === undefined ? "" : String(v instanceof Date ? v.toISOString() : v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const lines = [
     ["run", run.id], ["trigger", run.trigger], ["run by", run.username ?? "hourly job"],
     ["started", run.startedAt], ["finished", run.finishedAt ?? ""], ["readings deleted", run.telemetryDeleted], ["error", run.error ?? ""],
@@ -542,7 +547,7 @@ router.get("/system/retention/runs/:id/report", validate({ params: IdParams }), 
   ];
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="pruning-run-${run.startedAt.toISOString().slice(0, 16).replace(/[:T]/g, "-")}.csv"`);
-  res.send(lines.map((l) => l.map(esc).join(",")).join("\r\n") + "\r\n");
+  res.send(lines.map((l) => l.map((v) => csvCell(v instanceof Date ? v.toISOString() : v)).join(",")).join("\r\n") + "\r\n");
 });
 
 // ── Aggregation endpoint ──────────────────────────────────────────────────────
@@ -571,10 +576,13 @@ router.get("/system/retention", async (_req, res): Promise<void> => {
 
 router.post("/system/retention", validate({ body: RetentionBody }), async (req, res): Promise<void> => {
   const body = req.body as z.infer<typeof RetentionBody>;
-  if (body.enabled !== false && rollupsEnabled()) {
-    const current = await db.select().from(dataRetentionTable);
-    const est = await estimateFor([...current, { id: "proposed", assetId: body.assetId ?? null, metric: body.metric ?? null, retentionDays: body.retentionDays, enabled: true }]);
-    const extra = Math.max(0, est.rows - est.current);
+  if (body.enabled !== false) {
+    let extra = 1;
+    if (rollupsEnabled()) {
+      const current = await db.select().from(dataRetentionTable);
+      const est = await estimateFor([...current, { id: "proposed", assetId: body.assetId ?? null, metric: body.metric ?? null, retentionDays: body.retentionDays, enabled: true }]);
+      extra = Math.max(0, est.rows - est.current);
+    }
     if (await approvalRequired(extra)) {
       const request = await requestApproval(req, "policy_change", { op: "create", body }, `Create retention policy "${body.name}" (${body.retentionDays} days)`, extra);
       res.status(202).json({ pendingApproval: true, request });
@@ -591,6 +599,7 @@ router.put("/system/retention/:id", validate({ params: IdParams, body: UpdateRet
   const current = await db.select().from(dataRetentionTable);
   const existing = current.find((p) => p.id === id);
   if (!existing) { res.status(404).json({ error: "Policy not found" }); return; }
+  let extra = 1;
   if (rollupsEnabled()) {
     const merged = {
       ...existing,
@@ -600,36 +609,42 @@ router.put("/system/retention/:id", validate({ params: IdParams, body: UpdateRet
       ...(body.assetId !== undefined ? { assetId: body.assetId ?? null } : {}),
     };
     const est = await estimateFor([...current.filter((p) => p.id !== id), merged]);
-    const extra = Math.max(0, est.rows - est.current);
-    if (await approvalRequired(extra)) {
-      const request = await requestApproval(req, "policy_change", { op: "update", id, body }, `Change retention policy "${existing.name}"`, extra);
-      res.status(202).json({ pendingApproval: true, request });
-      return;
-    }
+    extra = Math.max(0, est.rows - est.current);
+  }
+  if (await approvalRequired(extra)) {
+    const request = await requestApproval(req, "policy_change", { op: "update", id, body }, `Change retention policy "${existing.name}"`, extra);
+    res.status(202).json({ pendingApproval: true, request });
+    return;
   }
   const policy = await applyPolicyChange("update", id, body as Record<string, unknown>, req);
   if (!policy) { res.status(404).json({ error: "Policy not found" }); return; }
   res.json(policy);
 });
 
-router.delete("/system/retention/:id", async (req, res): Promise<void> => {
-  const { id } = req.params;
-  const [policy] = await db.delete(dataRetentionTable).where(eq(dataRetentionTable.id, id)).returning();
-  if (!policy) { res.status(404).json({ error: "Policy not found" }); return; }
-  await logActivity("retention.deleted", "system", policy.id, policy.name, describePolicy(policy), req);
+router.delete("/system/retention/:id", validate({ params: IdParams }), async (req, res): Promise<void> => {
+  const { id } = req.params as unknown as z.infer<typeof IdParams>;
+  const [existing] = await db.select().from(dataRetentionTable).where(eq(dataRetentionTable.id, id));
+  if (!existing) { res.status(404).json({ error: "Policy not found" }); return; }
+  if (await approvalRequired(1)) {
+    const request = await requestApproval(req, "policy_change", { op: "delete", id }, `Delete retention policy "${existing.name}"`, 0);
+    res.status(202).json({ pendingApproval: true, request });
+    return;
+  }
+  await applyPolicyChange("delete", id, {}, req);
   res.sendStatus(204);
 });
 
 // ── Manual pruning trigger ────────────────────────────────────────────────────
 router.post("/system/retention/run", async (req, res): Promise<void> => {
+  let estRows = 1;
   if (rollupsEnabled()) {
     const current = await db.select().from(dataRetentionTable);
-    const est = await estimateFor(current);
-    if (await approvalRequired(est.rows)) {
-      const request = await requestApproval(req, "manual_prune", {}, "Run pruning now", est.rows);
-      res.status(202).json({ pendingApproval: true, request });
-      return;
-    }
+    estRows = (await estimateFor(current)).rows;
+  }
+  if (await approvalRequired(estRows)) {
+    const request = await requestApproval(req, "manual_prune", {}, "Run pruning now", estRows);
+    res.status(202).json({ pendingApproval: true, request });
+    return;
   }
   const result = await runPruning({ record: runner(req) });
   if (result.skipped) {
@@ -891,10 +906,15 @@ async function pruneTelemetry(): Promise<PruneResult> {
   if (await isPartitioned() && policies.some((p) => !p.assetId && !p.metric)) {
     let safe = new Date(Date.now() - longest * 86_400_000);
     if (limit && limit < safe) safe = limit;
-    const dropped = await dropExpiredPartitions(safe, (from, to) => holds.some((h) => (!h.fromTs || h.fromTs < to) && (!h.toTs || h.toTs >= from)));
-    for (const d of dropped) {
-      totalDeleted += d.estRows;
-      details.push({ partition: d.name, name: `Month ${d.name.slice(1).replace("_", "-")} (whole partition)`, rowsDeleted: d.estRows, note: "partition dropped" });
+    try {
+      const dropped = await dropExpiredPartitions(safe, (from, to) => holds.some((h) => (!h.fromTs || h.fromTs < to) && (!h.toTs || h.toTs >= from)));
+      for (const d of dropped) {
+        totalDeleted += d.estRows;
+        details.push({ partition: d.name, name: `Month ${d.name.slice(1).replace("_", "-")} (whole partition)`, rowsDeleted: d.estRows, note: "partition dropped" });
+      }
+    } catch (err) {
+      logger.warn({ err: (err as Error).message }, "Partition drop skipped (insufficient DB privileges or lock)");
+      details.push({ note: `partition drop skipped: ${(err as Error).message}` });
     }
   }
 

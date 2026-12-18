@@ -53,10 +53,6 @@ const BASE_URL = window.location.origin;
  */
 function IngestEndpointPanel() {
   const { toast } = useToast();
-  /** Per-row single|batch choice. Only the shown URL changes, never the key. */
-  const [modes, setModes] = useState<Record<string, "single" | "batch">>({});
-  const setMode = (id: string, mode: "single" | "batch") =>
-    setModes((prev) => ({ ...prev, [id]: mode }));
 
   const { data: clients, isLoading } = useQuery<any[]>({
     queryKey: ["api-clients-endpoints"],
@@ -110,9 +106,8 @@ function IngestEndpointPanel() {
             <Info className="w-4 h-4" /> HTTP API Ingest Endpoints
           </p>
           <p className="text-xs text-blue-700 dark:text-blue-400 mt-0.5">
-            One endpoint per project. Copy its URL into your gateway, send HTTP POST with the
-            project&apos;s <code className="bg-white/60 dark:bg-slate-900 px-1 rounded">ingest:write</code> key,
-            and telemetry starts flowing.
+            One unified endpoint per project. Copy its URL into your gateway and send HTTP POST with any JSON
+            (flat, nested, or an array of readings) using the project&apos;s <code className="bg-white/60 dark:bg-slate-900 px-1 rounded">ingest:write</code> key.
           </p>
         </div>
         <Link href="/api-clients">
@@ -141,15 +136,14 @@ function IngestEndpointPanel() {
       ) : (
         <div className="space-y-2">
           {sortedClients.map((c) => {
-            const suffix = (modes[c.id] ?? "single") === "batch" ? "batch" : "payload";
             // Two shapes. The token URL is self-authenticating and is what the
             // Copy button hands out whenever one exists; the per-client path is
             // the header-authenticated fallback for broadly-scoped clients,
             // which are deliberately not allowed to put a credential in a URL.
             const hasToken = typeof c.ingestUrlToken === "string" && c.ingestUrlToken.length > 0;
             const pasteUrl = hasToken
-              ? `${BASE_URL}/api/ingest/e/${c.ingestUrlToken}/${suffix}`
-              : `${BASE_URL}/api/ingest/k/${c.clientId}/${suffix}`;
+              ? `${BASE_URL}/api/ingest/e/${c.ingestUrlToken}/payload`
+              : `${BASE_URL}/api/ingest/k/${c.clientId}/payload`;
             // The client's own name is shown only when the project alone would be
             // ambiguous — i.e. that project owns more than one endpoint.
             const needsQualifier = !!c.projectName && (projectCounts[c.projectName] ?? 0) > 1;
@@ -194,22 +188,6 @@ function IngestEndpointPanel() {
                     runnable command so there is still one thing to copy that works. */}
                 <div className="px-3 pb-2 space-y-1.5">
                   <div className="flex items-center gap-2">
-                    <div className="flex rounded border border-blue-200 dark:border-blue-800/40 overflow-hidden shrink-0">
-                      {([["single", "Single"], ["batch", "Batch"]] as const).map(([mode, label]) => (
-                        <button
-                          key={mode}
-                          onClick={() => setMode(c.id, mode)}
-                          className={cn(
-                            "px-2 py-1 text-[10px] font-medium transition-colors",
-                            (modes[c.id] ?? "single") === mode
-                              ? "bg-primary text-primary-foreground"
-                              : "text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
                     <code className="text-xs font-mono text-primary flex-1 truncate" title={pasteUrl}>
                       {pasteUrl}
                     </code>

@@ -41,6 +41,8 @@ export function isPrivateAddress(rawHost: string): boolean {
     if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;     // 172.16.0.0/12
     if (p[0] === 192 && p[1] === 168) return true;                 // 192.168.0.0/16
     if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true;    // CGNAT 100.64.0.0/10
+    if (p[0] === 198 && (p[1] === 18 || p[1] === 19)) return true; // benchmarking 198.18.0.0/15
+    if (p[0] >= 224) return true;                                  // multicast 224.0.0.0/4 & reserved 240.0.0.0/4
     if (p[0] === 0) return true;                                   // 0.0.0.0/8
     return false;
   }

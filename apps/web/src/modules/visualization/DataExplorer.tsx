@@ -1,4 +1,5 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { apiFetch } from "@/lib/auth-api";
 import { useListAssets, useListAssetAttributes } from "@workspace/api-client-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -62,8 +63,12 @@ export default function DataExplorer() {
 
   useEffect(() => {
     if (!selAsset) { setTelemetryMetrics([]); return; }
-    fetch(`/api/telemetry/${selAsset}/metrics`, { credentials: "include" })
-      .then(r => r.ok ? r.json() : []).then(setTelemetryMetrics).catch(() => setTelemetryMetrics([]));
+    const ac = new AbortController();
+    apiFetch(`/api/telemetry/${selAsset}/metrics`, { signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => { if (!ac.signal.aborted) setTelemetryMetrics(data); })
+      .catch(() => { if (!ac.signal.aborted) setTelemetryMetrics([]); });
+    return () => ac.abort();
   }, [selAsset]);
 
   const assetList = (assets as any[] | undefined) ?? [];
@@ -89,8 +94,11 @@ export default function DataExplorer() {
           return { key, label: a.name };
         });
 
+  const fetchReqId = useRef(0);
+
   const fetchSeries = useCallback(async () => {
     if (series.length === 0) return;
+    const reqId = ++fetchReqId.current;
     setLoading(true);
     try {
       const now = new Date();
@@ -108,10 +116,11 @@ export default function DataExplorer() {
 
       const allRows: any[] = [];
       for (const s of series) {
+        if (reqId !== fetchReqId.current) return;
         const key = `${s.assetId}::${s.metric}`;
         if (useAgg) {
           const params = new URLSearchParams({ assetId: s.assetId, metric: s.metric, from, to, bucket, limit: "2000" });
-          const agg = await fetch(`/api/system/aggregate?${params}`);
+          const agg = await apiFetch(`/api/system/aggregate?${params}`);
           const json = agg.ok ? await agg.json() : null;
           allRows.push(...(json?.data ?? []).map((r: any) => ({
             timestamp: r.bucket,
@@ -120,13 +129,13 @@ export default function DataExplorer() {
           })));
         } else {
           const params = new URLSearchParams({ metric: s.metric, from, limit: "2000" });
-          const res = await fetch(`/api/telemetry/${s.assetId}?${params}`);
+          const res = await apiFetch(`/api/telemetry/${s.assetId}?${params}`);
           const rows: any[] = res.ok ? await res.json() : [];
           if (rows.length > 0) {
             allRows.push(...rows.map((r) => ({ ...r, _key: key })));
           } else {
             // fallback to aggregate when no raw rows
-            const agg = await fetch(`/api/system/aggregate?${new URLSearchParams({ assetId: s.assetId, metric: s.metric, from, to, bucket, limit: "2000" })}`);
+            const agg = await apiFetch(`/api/system/aggregate?${new URLSearchParams({ assetId: s.assetId, metric: s.metric, from, to, bucket, limit: "2000" })}`);
             const json = agg.ok ? await agg.json() : null;
             allRows.push(...(json?.data ?? []).map((r: any) => ({
               timestamp: r.bucket, value: r.avg_val ?? r.max_val ?? r.min_val ?? null, _key: key,
@@ -135,6 +144,7 @@ export default function DataExplorer() {
         }
       }
 
+      if (reqId !== fetchReqId.current) return;
       const byTs: Record<number, any> = {};
       for (const row of allRows) {
         const ts = new Date(row.timestamp).getTime();
@@ -144,7 +154,9 @@ export default function DataExplorer() {
       }
       setChartData(Object.values(byTs).sort((a, b) => a.ts - b.ts));
       setLastFetch(new Date());
-    } finally { setLoading(false); }
+    } finally {
+      if (reqId === fetchReqId.current) setLoading(false);
+    }
   }, [series, rangeHours, customFrom, customTo]);
 
   useEffect(() => { fetchSeries(); }, [fetchSeries]);

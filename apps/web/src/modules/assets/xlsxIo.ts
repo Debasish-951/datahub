@@ -154,7 +154,7 @@ export function buildXlsx(spec: SheetSpec): Uint8Array {
   const validations = choices?.length
     ? `<dataValidations count="${choices.length}">${choices.map((c) => {
         const col = colName(c.column);
-        return `<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="${col}2:${col}${lastRow}"><formula1>"${c.values.join(",")}"</formula1></dataValidation>`;
+        return `<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="${col}2:${col}${lastRow}"><formula1>"${xmlEsc(c.values.join(","))}"</formula1></dataValidation>`;
       }).join("")}</dataValidations>`
     : "";
 
@@ -203,19 +203,44 @@ function readZipIndex(buf: Uint8Array): ZipIndexEntry[] {
   return out;
 }
 
+const MAX_UNCOMPRESSED_ENTRY_BYTES = 20 * 1024 * 1024;
+
 async function readEntry(buf: Uint8Array, e: ZipIndexEntry): Promise<string> {
+  if (e.localOffset + 30 > buf.length) throw new Error(`Corrupt ZIP entry ${e.name}.`);
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const nameLen = dv.getUint16(e.localOffset + 26, true);
   const extraLen = dv.getUint16(e.localOffset + 28, true);
   const start = e.localOffset + 30 + nameLen + extraLen;
+  if (start > buf.length || start + e.compSize > buf.length) {
+    throw new Error(`Corrupt ZIP entry bounds in ${e.name}.`);
+  }
   const raw = buf.subarray(start, start + e.compSize);
-  if (e.method === 0) return new TextDecoder().decode(raw);
+  if (e.method === 0) {
+    if (raw.byteLength > MAX_UNCOMPRESSED_ENTRY_BYTES) throw new Error(`Entry ${e.name} exceeds size limit.`);
+    return new TextDecoder().decode(raw);
+  }
   if (e.method !== 8) throw new Error(`Unsupported compression in ${e.name}.`);
   if (typeof DecompressionStream === "undefined") {
     throw new Error("This browser cannot read compressed .xlsx files — re-save the sheet as CSV and import that.");
   }
   const stream = new Blob([raw.slice().buffer]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new TextDecoder().decode(await new Response(stream).arrayBuffer());
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_UNCOMPRESSED_ENTRY_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new Error(`Entry ${e.name} exceeds maximum uncompressed size.`);
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) { out.set(c, offset); offset += c.byteLength; }
+  return new TextDecoder().decode(out);
 }
 
 const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };

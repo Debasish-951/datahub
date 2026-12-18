@@ -12,6 +12,7 @@
 import { db, pool, systemAlertsTable, backupRunsTable } from "@workspace/db";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { logger } from "../../core/logger";
+import { safeFetch } from "../../core/outbound-url";
 import { getDataSettings, type DataSettings } from "../../core/data-settings";
 import { broadcast } from "../../core/ws-broadcast";
 import { logActivity } from "../audit/activity-log.routes";
@@ -95,7 +96,7 @@ export function conditionsFor(s: DataSettings, facts: StorageFacts, extra: {
 async function notify(url: string | null, event: "raised" | "cleared", alert: { key: string; severity: string; title: string; message: string }): Promise<string | null> {
   if (!url) return null;
   try {
-    const r = await fetch(url, {
+    const r = await safeFetch(url, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ source: "integrated-suite", event, ...alert, at: new Date().toISOString(), installation: process.env.AUTH_PUBLIC_URL ?? null }),
       signal: AbortSignal.timeout(5000),

@@ -21,8 +21,8 @@ import { logger } from "../logger";
 
 const GLOBAL_LIMITS = {
   ...DEFAULT_JSON_LIMITS,
-  // Ingest accepts batches, and a dashboard export can be a big object.
-  maxKeys: 20_000,
+  // Ingest accepts batches, and a 3D plant twin scene can hold up to 40,000 keys.
+  maxKeys: 40_000,
   maxArrayLength: 20_000,
   maxDepth: 20,
 };

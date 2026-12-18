@@ -9,6 +9,8 @@ import { z } from "zod";
 import path from "node:path";
 import { readdir, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { hasPermission } from "../auth/rbac";
 import { and, desc, eq, sql, gte, lte, type SQL } from "drizzle-orm";
 import {
   db, pool, telemetryTable, backupRunsTable, systemAlertsTable, dataHoldsTable, dataArchivesTable, dataChangeRequestsTable,
@@ -19,6 +21,7 @@ import { logActivity } from "../audit/activity-log.routes";
 import { diffFields } from "../audit/audit-core";
 import { logger } from "../../core/logger";
 import { DataSettingsUpdate, getDataSettings, saveDataSettings } from "../../core/data-settings";
+import { checkOutboundUrl } from "../../core/outbound-url";
 import { maskWebhookUrl } from "../alarms/alarm-rules.routes";
 import { computeStorage, applyPolicyChange, runPruning, invalidateStorageCache } from "./system.routes";
 import { evaluateAlerts } from "./system-alerts.service";
@@ -40,8 +43,19 @@ router.get("/system/data-settings", async (_req, res): Promise<void> => {
 
 router.put("/system/data-settings", validate({ body: DataSettingsUpdate }), async (req, res): Promise<void> => {
   const body = req.body as z.infer<typeof DataSettingsUpdate>;
+  if (body.approval !== undefined && req.principal && !hasPermission(req.principal.access, "approve_data_changes")) {
+    res.status(403).json({ error: "Only an administrator may change deletion approval settings.", code: "insufficient_permission" });
+    return;
+  }
   // A masked URL sent back unchanged keeps the stored one.
   if (body.alerts?.webhookUrl && body.alerts.webhookUrl.includes("•")) delete body.alerts.webhookUrl;
+  if (body.alerts?.webhookUrl) {
+    const check = checkOutboundUrl(body.alerts.webhookUrl);
+    if (!check.ok) {
+      res.status(400).json({ error: check.error, code: "invalid_webhook_url" });
+      return;
+    }
+  }
   const before = await getDataSettings();
   const s = await saveDataSettings(body);
   const changed = (Object.keys(body) as Array<keyof typeof body>).map((k) => k).join(", ");
@@ -212,16 +226,19 @@ router.post("/system/db-health/vacuum", validate({ body: VacuumBody }), async (r
   await logActivity("db.vacuum", "system", null, `${schema}.${table}`, "VACUUM (ANALYZE) started", req);
   // Plain VACUUM does not block reads or writes; it can take minutes on a large table.
   void (async () => {
-    const client = await pool.connect();
     try {
-      await client.query(`SET statement_timeout = 0`);
-      await client.query(`VACUUM (ANALYZE) "${schema}"."${table}"`);
-      logger.info({ table: vacuumRunning }, "VACUUM finished");
+      const client = await pool.connect();
+      try {
+        await client.query(`SET statement_timeout = 0`);
+        await client.query(`VACUUM (ANALYZE) "${schema}"."${table}"`);
+        logger.info({ table: vacuumRunning }, "VACUUM finished");
+      } finally {
+        await client.query(`RESET statement_timeout`).catch(() => {});
+        client.release();
+      }
     } catch (err) {
       logger.warn({ err, table: vacuumRunning }, "VACUUM failed");
     } finally {
-      await client.query(`RESET statement_timeout`).catch(() => {});
-      client.release();
       vacuumRunning = null;
     }
   })();
@@ -351,7 +368,12 @@ router.get("/system/archives/:id/download", validate({ params: IdParams }), asyn
   await logActivity("archive.downloaded", "system", a.id, a.day, `${a.rows} reading(s)`, req);
   res.setHeader("Content-Type", "application/gzip");
   res.setHeader("Content-Disposition", `attachment; filename="telemetry-${a.day}.jsonl.gz"`);
-  createReadStream(file).pipe(res);
+  try {
+    await pipeline(createReadStream(file), res);
+  } catch (err) {
+    logger.warn({ err, archiveId: id }, "Archive download stream failed");
+    if (!res.headersSent) res.status(500).json({ error: "Failed to read archive file" });
+  }
 });
 
 router.post("/system/archives/:id/restore", validate({ params: IdParams }), async (req, res): Promise<void> => {
@@ -505,7 +527,12 @@ router.post("/system/changes/:id/approve", validate({ params: IdParams, body: De
 router.post("/system/changes/:id/reject", validate({ params: IdParams, body: DecisionBody }), async (req, res): Promise<void> => {
   const { id } = req.params as unknown as z.infer<typeof IdParams>;
   const own = await db.select().from(dataChangeRequestsTable).where(eq(dataChangeRequestsTable.id, id));
-  const note = (req.body as { note?: string }).note ?? (own[0]?.requestedById === req.principal?.user.id ? "Withdrawn by the requester" : null);
+  const isOwn = own[0]?.requestedById === req.principal?.user.id;
+  if (own[0] && !isOwn && req.principal && !hasPermission(req.principal.access, "approve_data_changes")) {
+    res.status(403).json({ error: "Only an administrator may reject another user's request.", code: "insufficient_permission" });
+    return;
+  }
+  const note = (req.body as { note?: string }).note ?? (isOwn ? "Withdrawn by the requester" : null);
   const [row] = await db.update(dataChangeRequestsTable).set({
     status: "rejected", decidedById: req.principal?.user.id ?? null, decidedBy: who(req), decidedAt: new Date(), decisionNote: note,
   }).where(and(eq(dataChangeRequestsTable.id, id), eq(dataChangeRequestsTable.status, "pending"))).returning();

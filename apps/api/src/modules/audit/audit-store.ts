@@ -88,6 +88,12 @@ export async function getCheckpoint(): Promise<Checkpoint | null> {
 const GUARD_SQL = `
 CREATE OR REPLACE FUNCTION audit_logs_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.seq IS NULL THEN
+      RAISE EXCEPTION 'activity_logs.seq must not be null' USING ERRCODE = '23502';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF TG_OP = 'DELETE' OR TG_OP = 'TRUNCATE' THEN
     IF current_setting('app.audit_retention', true) = 'on' THEN
       IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
@@ -102,6 +108,8 @@ BEGIN
   END IF;
   RAISE EXCEPTION 'activity_logs is append-only (UPDATE refused)' USING ERRCODE = '42501';
 END $$;
+DROP TRIGGER IF EXISTS audit_logs_guard_insert ON activity_logs;
+CREATE TRIGGER audit_logs_guard_insert BEFORE INSERT ON activity_logs FOR EACH ROW EXECUTE FUNCTION audit_logs_guard();
 DROP TRIGGER IF EXISTS audit_logs_guard_row ON activity_logs;
 CREATE TRIGGER audit_logs_guard_row BEFORE UPDATE OR DELETE ON activity_logs FOR EACH ROW EXECUTE FUNCTION audit_logs_guard();
 DROP TRIGGER IF EXISTS audit_logs_guard_truncate ON activity_logs;
@@ -129,7 +137,7 @@ async function backfill(tx: Tx): Promise<string> {
   let after = Number(head.rows[0]?.seq ?? 0);
   let total = 0;
   for (;;) {
-    const batch = await tx.execute<RawRow>(sql.raw(`SELECT ${COLS} FROM activity_logs WHERE seq > ${after} AND hash IS NULL ORDER BY seq LIMIT 1000`));
+    const batch = await tx.execute<RawRow>(sql`SELECT ${sql.raw(COLS)} FROM activity_logs WHERE seq > ${after} AND hash IS NULL ORDER BY seq LIMIT 1000`);
     if (!batch.rows.length) break;
     const ids: string[] = [], prevs: string[] = [], hashes: string[] = [];
     for (const r of batch.rows) {

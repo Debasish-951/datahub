@@ -15,6 +15,8 @@ import { issueAccessToken, secretCondition } from "./client-auth";
 import { V1_OPENAPI } from "./v1-openapi";
 import { recordSecurityEvent } from "../auth/security-log";
 import { clientAddress } from "../../core/client-ip";
+import { rateLimit } from "../../core/middleware/rateLimit";
+import { authConfig } from "../auth/auth-config";
 
 /**
  * Third-party API, version 1 (/api/v1/*) and the OAuth token endpoint.
@@ -81,15 +83,29 @@ router.get("/v1/event-types", (_req, res): void => { res.json(EVENT_TYPES); });
 
 // ── OAuth 2.0 client credentials ─────────────────────────────────────────────
 
-router.post("/oauth/token", async (req, res): Promise<void> => {
+const oauthTokenLimiter = rateLimit({
+  name: "oauth:token",
+  limits: {
+    ip: authConfig.rateLimit.login,
+    subnet: { max: authConfig.rateLimit.login.max * 4, windowMs: authConfig.rateLimit.login.windowMs },
+  },
+  eventType: "apikey.invalid",
+});
+
+router.post("/oauth/token", oauthTokenLimiter, async (req, res): Promise<void> => {
   const body = (req.body ?? {}) as Record<string, unknown>;
   let clientId = typeof body.client_id === "string" ? body.client_id : "";
   let clientSecret = typeof body.client_secret === "string" ? body.client_secret : "";
   const basic = req.headers.authorization;
   if (basic?.startsWith("Basic ")) {
-    const decoded = Buffer.from(basic.slice(6), "base64").toString("utf8");
-    const i = decoded.indexOf(":");
-    if (i > 0) { clientId = decodeURIComponent(decoded.slice(0, i)); clientSecret = decodeURIComponent(decoded.slice(i + 1)); }
+    try {
+      const decoded = Buffer.from(basic.slice(6), "base64").toString("utf8");
+      const i = decoded.indexOf(":");
+      if (i > 0) { clientId = decodeURIComponent(decoded.slice(0, i)); clientSecret = decodeURIComponent(decoded.slice(i + 1)); }
+    } catch {
+      res.status(400).json({ error: "invalid_request", error_description: "Malformed HTTP Basic authorization header." });
+      return;
+    }
   }
   if (body.grant_type !== "client_credentials") {
     res.status(400).json({ error: "unsupported_grant_type", error_description: "Only grant_type=client_credentials is supported." });

@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Users, Plus, Trash2, Edit2, Mail, MessageCircle, Shield, X, UserCheck, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -91,7 +91,7 @@ function GroupDialog({ open, onOpenChange, initial, users, onSave }: GroupDialog
   const [userSearch,     setUserSearch]     = useState("");
 
   // Reset on open
-  useState(() => {
+  useEffect(() => {
     if (open) {
       setName(initial?.name ?? "");
       setDescription(initial?.description ?? "");
@@ -100,7 +100,7 @@ function GroupDialog({ open, onOpenChange, initial, users, onSave }: GroupDialog
       setWhatsAppNumbers(initial?.whatsAppNumbers ?? []);
       setUserSearch("");
     }
-  });
+  }, [open, initial]);
 
   function toggleMember(id: string) {
     setMemberIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);

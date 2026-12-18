@@ -16,6 +16,9 @@ import { ingestScope, recordIngestOutOfScope } from "../auth/project-access";
 import { csvCell } from "../../core/validation";
 import { forwardToDestinations } from "../integration/destinations.routes";
 import { emitLater } from "../integration/events";
+import { maskWebhookUrl } from "../alarms/alarm-rules.routes";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const router: IRouter = Router();
 
@@ -121,8 +124,10 @@ export function normalise(body: Record<string, unknown>): NormalisedPayload | nu
     const sensor = body.sensor as Record<string, unknown> | undefined;
     const asset  = body.asset  as Record<string, unknown> | undefined;
     const mp     = body.measurement_point as Record<string, unknown> | undefined;
+    const flatMetrics: Record<string, unknown> = {};
+    deepFlatten(body.data, "", flatMetrics, false);
     return { deviceId: body.deviceId, timestamp: ts, payloadFormat: "nested-data",
-      metrics: body.data as Record<string, unknown>,
+      metrics: flatMetrics,
       sensorSerial: sensor?.serial as string | undefined,
       externalAssetName: (asset?.name as string | undefined)?.trim(),
       measurementPoint: mp?.name as string | undefined };
@@ -130,8 +135,10 @@ export function normalise(body: Record<string, unknown>): NormalisedPayload | nu
 
   // ── Nested {metrics: {...}} envelope ──────────────────────────────────────
   if (body.metrics && typeof body.metrics === "object" && !Array.isArray(body.metrics)) {
+    const flatMetrics: Record<string, unknown> = {};
+    deepFlatten(body.metrics, "", flatMetrics, false);
     return { deviceId: body.deviceId, timestamp: ts, payloadFormat: "nested-metrics",
-      metrics: body.metrics as Record<string, unknown> };
+      metrics: flatMetrics };
   }
 
   // ── Flat / nested-root payload ────────────────────────────────────────────
@@ -153,14 +160,14 @@ export function normalise(body: Record<string, unknown>): NormalisedPayload | nu
 }
 
 // Recursively flatten nested objects/arrays into dotted metric keys.
-function deepFlatten(v: unknown, prefix: string, out: Record<string, unknown>): void {
+function deepFlatten(v: unknown, prefix: string, out: Record<string, unknown>, skipStructural = true): void {
   if (v && typeof v === "object" && !Array.isArray(v)) {
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
       // Only structure is skipped — the wrappers whose CONTENTS are flattened anyway, and
       // deviceId, which is the binding itself. Every actual reading in the payload comes
       // through as a metric, including timestamps and `machine`, at any depth.
-      if (STRUCTURAL_FIELDS.has(k)) continue;
-      deepFlatten(val, prefix ? `${prefix}.${k}` : k, out);
+      if (skipStructural && STRUCTURAL_FIELDS.has(k)) continue;
+      deepFlatten(val, prefix ? `${prefix}.${k}` : k, out, skipStructural);
     }
   } else if (Array.isArray(v)) {
     v.forEach((item, i) => {
@@ -169,7 +176,7 @@ function deepFlatten(v: unknown, prefix: string, out: Record<string, unknown>): 
         : (item && typeof item === "object" && typeof (item as any).name === "string" && (item as any).name.trim())
           ? (item as any).name
           : String(i);
-      deepFlatten(item, prefix ? `${prefix}.${label}` : label, out);
+      deepFlatten(item, prefix ? `${prefix}.${label}` : label, out, skipStructural);
     });
   } else if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") {
     if (prefix) out[prefix] = v;
@@ -376,10 +383,11 @@ function evalOp(value: number, op: string, threshold: number): boolean {
  * not get a free pass to the metadata endpoint.
  */
 async function fireWebhook(url: string, payload: Record<string, unknown>): Promise<void> {
+  const safeUrl = maskWebhookUrl(url);
   try {
     assertSafeOutboundUrl(url);
   } catch (err) {
-    logger.warn({ url, err: (err as Error).message }, "Alarm webhook blocked: unsafe target");
+    logger.warn({ url: safeUrl, err: (err as Error).message }, "Alarm webhook blocked: unsafe target");
     return;
   }
 
@@ -391,12 +399,12 @@ async function fireWebhook(url: string, payload: Record<string, unknown>): Promi
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) {
-      logger.warn({ url, status: res.status }, "Alarm webhook rejected by the receiver");
+      logger.warn({ url: safeUrl, status: res.status }, "Alarm webhook rejected by the receiver");
     }
   } catch (err) {
     // A timeout, DNS failure or connection refusal. Logged, never rethrown —
     // the caller is fire-and-forget by design.
-    logger.warn({ url, err: (err as Error).message }, "Alarm webhook delivery failed");
+    logger.warn({ url: safeUrl, err: (err as Error).message }, "Alarm webhook delivery failed");
   }
 }
 
@@ -590,7 +598,11 @@ export async function evaluateAlarmRules(
         : !evalOp(effectiveValue, rule.operator, lowLimit ? rule.threshold + deadband : rule.threshold - deadband);
       if (!clearOk) pendingOff.delete(delayKey);
       if (clearOk && delayElapsed(pendingOff, delayKey, rule.offDelay, ts)) {
-        await db.update(alarmsTable).set({ status: "cleared", clearedAt: ts }).where(eq(alarmsTable.id, existing.id));
+        const [cleared] = await db.update(alarmsTable)
+          .set({ status: "cleared", clearedAt: ts })
+          .where(and(eq(alarmsTable.id, existing.id), inArray(alarmsTable.status, ["active", "acknowledged"])))
+          .returning({ id: alarmsTable.id });
+        if (!cleared) continue;
         await db.update(alarmHistoryTable).set({ status: "cleared", clearedAt: ts }).where(eq(alarmHistoryTable.alarmId, existing.id));
         events.push({ ruleId: rule.id, ruleName: rule.name, metric: rule.metric,
           value: effectiveValue, threshold: rule.threshold, operator: rule.operator,
@@ -671,6 +683,21 @@ export function assignAttributeValues(
   return out;
 }
 
+async function withDeadlockRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      const code = err?.code ?? err?.cause?.code;
+      if ((code === "40P01" || code === "40001") && attempt < 3) {
+        await new Promise((r) => setTimeout(r, 20 + Math.floor(Math.random() * 50) * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 /**
  * Write the assigned values in ONE statement. A late reading must not overwrite
  * a newer value already shown, so attributes stamped after `ts` are skipped.
@@ -678,15 +705,17 @@ export function assignAttributeValues(
  */
 async function writeAttributeValues(assigned: Map<string, unknown>, ts: Date): Promise<Set<string>> {
   if (assigned.size === 0) return new Set();
-  const values = [...assigned].map(([id, value]) =>
+  // Sort by attribute UUID so concurrent requests lock rows in a consistent order.
+  const ordered = [...assigned.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const values = ordered.map(([id, value]) =>
     sql`(${id}::uuid, ${value === null || value === undefined ? null : JSON.stringify(value)}::jsonb, ${isBlankReading(value) ? "bad" : "good"}::text)`);
-  const result = await db.execute<{ id: string }>(sql`
+  const result = await withDeadlockRetry(() => db.execute<{ id: string }>(sql`
     UPDATE attributes AS a
     SET value = v.val, "timestamp" = ${ts}, quality = v.q
     FROM (VALUES ${sql.join(values, sql`, `)}) AS v(id, val, q)
     WHERE a.id = v.id AND (a."timestamp" IS NULL OR a."timestamp" <= ${ts})
     RETURNING a.id
-  `);
+  `));
   return new Set(result.rows.map((r) => r.id));
 }
 
@@ -706,18 +735,19 @@ async function evaluateRuntimeAttributes(allAttrs: AttrRow[], ts: Date): Promise
       vars[attr.name.replace(/[^a-zA-Z0-9_]/g, "_")] = num;
     }
   }
-  const rows = runtime.map((attr) => {
+  const orderedRuntime = [...runtime].sort((a, b) => a.id.localeCompare(b.id));
+  const rows = orderedRuntime.map((attr) => {
     const result = evalExpression(attr.expression!, vars);
     return sql`(${attr.id}::uuid, ${JSON.stringify(result)}::jsonb, ${result !== null}::boolean)`;
   });
-  await db.execute(sql`
+  await withDeadlockRetry(() => db.execute(sql`
     UPDATE attributes AS a
     SET value = CASE WHEN v.ok THEN v.val ELSE a.value END,
         "timestamp" = ${ts},
         quality = CASE WHEN v.ok THEN 'good' ELSE 'bad' END
     FROM (VALUES ${sql.join(rows, sql`, `)}) AS v(id, val, ok)
     WHERE a.id = v.id
-  `);
+  `));
 }
 
 /** The newest stored reading of each metric, one index seek per metric in a single query. */
@@ -1319,6 +1349,7 @@ router.post(["/ingest/batch", "/ingest/k/:clientId/batch", "/ingest/e/:token/bat
 // ── Distinct metrics for an asset (for widget dialog when no attributes exist) ─
 router.get("/telemetry/:assetId/metrics", async (req, res): Promise<void> => {
   const { assetId } = req.params;
+  if (!UUID_RE.test(assetId)) { res.status(400).json({ error: "Invalid assetId" }); return; }
   const rows = await db
     .selectDistinct({ metric: telemetryTable.metric })
     .from(telemetryTable)
@@ -1336,19 +1367,29 @@ router.get("/telemetry/:assetId", async (req, res): Promise<void> => {
   if (query.data.metric) conditions.push(eq(telemetryTable.metric, query.data.metric));
   if (query.data.from) conditions.push(gte(telemetryTable.timestamp, query.data.from as unknown as Date));
   if (query.data.to)   conditions.push(lte(telemetryTable.timestamp, query.data.to as unknown as Date));
+  const limit = Math.min(5000, Math.max(1, Number(query.data.limit ?? 100) || 100));
   const records = await db.select().from(telemetryTable).where(and(...conditions))
-    .orderBy(desc(telemetryTable.timestamp)).limit(query.data.limit ?? 100);
+    .orderBy(desc(telemetryTable.timestamp)).limit(limit);
   res.json(records);
 });
 
 // ── Telemetry CSV export ──────────────────────────────────────────────────────
 router.get("/telemetry/:assetId/export", async (req, res): Promise<void> => {
   const { assetId } = req.params;
+  if (!UUID_RE.test(assetId)) { res.status(400).json({ error: "Invalid assetId" }); return; }
   const { metric, from, to } = req.query as Record<string, string>;
   const conditions = [eq(telemetryTable.assetId, assetId)];
   if (metric) conditions.push(eq(telemetryTable.metric, metric));
-  if (from) conditions.push(gte(telemetryTable.timestamp, new Date(from)));
-  if (to)   conditions.push(lte(telemetryTable.timestamp, new Date(to)));
+  if (from) {
+    const d = new Date(from);
+    if (Number.isNaN(d.getTime())) { res.status(400).json({ error: "Invalid 'from' timestamp" }); return; }
+    conditions.push(gte(telemetryTable.timestamp, d));
+  }
+  if (to) {
+    const d = new Date(to);
+    if (Number.isNaN(d.getTime())) { res.status(400).json({ error: "Invalid 'to' timestamp" }); return; }
+    conditions.push(lte(telemetryTable.timestamp, d));
+  }
   const records = await db.select().from(telemetryTable).where(and(...conditions))
     .orderBy(desc(telemetryTable.timestamp)).limit(50000);
   const header = "id,assetId,deviceId,metric,value,quality,timestamp";
@@ -1371,6 +1412,7 @@ router.get("/telemetry/:assetId/export", async (req, res): Promise<void> => {
 // ── Asset health endpoint ─────────────────────────────────────────────────────
 router.get("/assets/:assetId/health", async (req, res): Promise<void> => {
   const { assetId } = req.params;
+  if (!UUID_RE.test(assetId)) { res.status(400).json({ error: "Invalid assetId" }); return; }
   const [asset] = await db.select().from(assetsTable).where(eq(assetsTable.id, assetId));
   if (!asset) { res.status(404).json({ error: "Asset not found" }); return; }
 

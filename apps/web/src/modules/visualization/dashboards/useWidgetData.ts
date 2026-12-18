@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { effectiveRangeMinutes, getFromTo, gapFill, tickLabel, GRANULARITY_STEP_MAP, type TimeCfg } from "./timeRange";
 import { onUserReset } from "@/lib/user-scoped-state";
+import { apiFetch } from "@/lib/auth-api";
 
 export interface Point { t: string; v: number; ts: number }
 
@@ -55,7 +56,7 @@ async function fetchSeriesRaw(assetId: string, tag: string, timeCfg: TimeCfg): P
   // every chart on the dashboard the moment the API pushed back.
   if (useAgg) {
     const p = new URLSearchParams({ assetId, metric: tag, from, to, bucket, limit: "2000" });
-    const res = await fetch(`/api/system/aggregate?${p}`).catch((e) => { console.warn("[widget] aggregate fetch failed", e); return null; });
+    const res = await apiFetch(`/api/system/aggregate?${p}`).catch((e) => { console.warn("[widget] aggregate fetch failed", e); return null; });
     if (!res) throw new SeriesFetchError(0);
     if (!res.ok) {
       console.warn(`[widget] /api/system/aggregate?${p} → ${res.status}`, await res.text().catch(() => ""));
@@ -69,7 +70,7 @@ async function fetchSeriesRaw(assetId: string, tag: string, timeCfg: TimeCfg): P
     return gapFill(mapped, bucket);
   }
   const p = new URLSearchParams({ metric: tag, from, to, limit: "500" });
-  const res = await fetch(`/api/telemetry/${assetId}?${p}`).catch((e) => { console.warn("[widget] telemetry fetch failed", e); return null; });
+  const res = await apiFetch(`/api/telemetry/${assetId}?${p}`).catch((e) => { console.warn("[widget] telemetry fetch failed", e); return null; });
   if (!res) throw new SeriesFetchError(0);
   if (!res.ok) {
     console.warn(`[widget] /api/telemetry/${assetId}?${p} → ${res.status}`, await res.text().catch(() => ""));
@@ -233,8 +234,8 @@ function fetchAssetMeta(assetId: string): Promise<AssetMetricMeta> {
   const hit = metaCache.get(assetId);
   if (hit && Date.now() - hit.at < META_TTL_MS) return hit.p;
   const p = Promise.all([
-    fetch(`/api/telemetry/${assetId}/metrics`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    fetch(`/api/assets/${assetId}/attributes`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    apiFetch(`/api/telemetry/${assetId}/metrics`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    apiFetch(`/api/assets/${assetId}/attributes`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
   ]).then(([metricsRaw, attrsRaw]) => ({
     metrics: Array.isArray(metricsRaw) ? (metricsRaw as string[]) : [],
     attrs: Array.isArray(attrsRaw) ? (attrsRaw as any[]) : [],

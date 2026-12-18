@@ -148,6 +148,36 @@ export function safeHref(value: string | null | undefined): string | undefined {
   }
 }
 
+const SAFE_RASTER_DATA = /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
+
+/**
+ * Validate user-supplied image URLs (Media Library, image widgets, classic twins).
+ * Allows relative paths (`/...`), `http:`/`https:` URLs, and base64 raster images.
+ */
+export function isSafeImageUrl(value: string): boolean {
+  const v = value.trim();
+  if (!v) return false;
+  if (v.startsWith("/") && !v.startsWith("//")) return true;
+  if (SAFE_RASTER_DATA.test(v)) return true;
+  try {
+    const parsed = new URL(v);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** Safe clipboard helper that never throws when `navigator.clipboard` is unavailable or denied. */
+export async function copyToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Trim a value to a field's ceiling as it is typed.
  *

@@ -59,7 +59,7 @@ const USER_KEYS = new Set([
  * range/refresh, Live Twin, legacy dashboards) and `ws-` (notification groups,
  * alarm recipients, media library, legacy analytics).
  */
-const USER_PREFIXES = ["wsviz:", "ws-"];
+const USER_PREFIXES = ["wsviz:", "ws-", "process-twin:", "plant-twin:", "live-twin:", "sites-map:"];
 
 function isUserKey(key: string): boolean {
   return USER_KEYS.has(key) || USER_PREFIXES.some((p) => key.startsWith(p));

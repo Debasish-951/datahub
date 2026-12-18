@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gte, isNull, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import {
   db, apiClientsTable, assetsTable, destinationsTable, destinationDeliveriesTable, integrationEventsTable,
   apiRequestLogTable, pullConnectorsTable, securityEventsTable,
@@ -14,7 +14,7 @@ import { newSigningSecret, verifySignature, signPayload } from "./signing";
 import { revokeAccessTokens, ACCESS_TOKEN_TTL_SEC } from "./client-auth";
 import { encryptSecret } from "../../core/secret-box";
 import { checkOutboundUrl } from "../../core/outbound-url";
-import { CONNECTOR_TYPES, runConnector, runAndRecord, secretContext, assertSelectOnly } from "./connectors.service";
+import { CONNECTOR_TYPES, runConnector, runAndRecord, secretContext, assertSelectOnly, parseSqlConnectionHost } from "./connectors.service";
 import { BACKOFF_SEC } from "./delivery-worker.service";
 
 /**
@@ -42,13 +42,25 @@ function projectFilter(req: Request): { restricted: boolean; allowed: Set<string
   return { restricted: true, allowed: new Set(access.allowedProjects) };
 }
 
-async function loadClient(req: Request, res: Response, id: string): Promise<typeof apiClientsTable.$inferSelect | null> {
+async function loadClient(req: Request, res: Response, id: string, opts: { requireCeiling?: boolean } = {}): Promise<typeof apiClientsTable.$inferSelect | null> {
   if (!UUID_RE.test(id)) { res.status(400).json({ error: "Invalid id" }); return null; }
   const [client] = await db.select().from(apiClientsTable).where(eq(apiClientsTable.id, id));
   const { restricted, allowed } = projectFilter(req);
   if (!client || (restricted && !(client.projectId && allowed.has(client.projectId)))) {
     res.status(404).json({ error: "API client not found", code: "not_found" });
     return null;
+  }
+  if (opts.requireCeiling && req.principal?.access) {
+    const effective = client.scopes.length > 0 ? client.scopes : [API_SCOPE_ALL];
+    if (ungrantableScopes(req.principal.access, effective).length > 0) {
+      recordSecurityEvent({
+        type: "authz.denied", outcome: "failure", reason: "scope_ceiling_exceeded", req,
+        userId: req.principal.user.id, username: req.principal.user.username,
+        detail: { apiClientId: id, clientId: client.clientId },
+      });
+      res.status(404).json({ error: "API client not found", code: "not_found" });
+      return null;
+    }
   }
   return client;
 }
@@ -104,7 +116,7 @@ router.get("/integration/clients", async (req, res): Promise<void> => {
 });
 
 router.put("/integration/clients/:id/access", async (req, res): Promise<void> => {
-  const client = await loadClient(req, res, String(req.params.id));
+  const client = await loadClient(req, res, String(req.params.id), { requireCeiling: true });
   if (!client) return;
   const body = (req.body ?? {}) as Record<string, unknown>;
   const set: Partial<typeof apiClientsTable.$inferInsert> = {};
@@ -118,8 +130,7 @@ router.put("/integration/clients/:id/access", async (req, res): Promise<void> =>
     if (unknown.length) { res.status(400).json({ error: `Unknown scope: ${unknown.join(", ")}`, code: "unknown_scope" }); return; }
     if (scopes.length === 0) { res.status(400).json({ error: "At least one scope is required. A credential with no scopes would have full access.", code: "scopes_required" }); return; }
     if (access) {
-      const added = scopes.filter((s) => !client.scopes.includes(s));
-      const denied = ungrantableScopes(access, added);
+      const denied = ungrantableScopes(access, scopes);
       if (denied.length) { res.status(403).json({ error: `You are not permitted to grant: ${denied.join(", ")}.`, code: "scope_forbidden" }); return; }
     }
     set.scopes = scopes;
@@ -168,7 +179,7 @@ router.put("/integration/clients/:id/access", async (req, res): Promise<void> =>
  * without a gap. graceHours 0 is an immediate cut-over.
  */
 router.post("/integration/clients/:id/rotate", async (req, res): Promise<void> => {
-  const client = await loadClient(req, res, String(req.params.id));
+  const client = await loadClient(req, res, String(req.params.id), { requireCeiling: true });
   if (!client) return;
   const graceHours = Math.min(720, Math.max(0, Math.floor(Number((req.body ?? {}).graceHours ?? 24)) || 0));
   const oldHash = client.clientSecretHash ?? (client.clientSecret ? hashToken(client.clientSecret) : null);
@@ -186,7 +197,7 @@ router.post("/integration/clients/:id/rotate", async (req, res): Promise<void> =
 });
 
 router.post("/integration/clients/:id/end-grace", async (req, res): Promise<void> => {
-  const client = await loadClient(req, res, String(req.params.id));
+  const client = await loadClient(req, res, String(req.params.id), { requireCeiling: true });
   if (!client) return;
   const [row] = await db.update(apiClientsTable).set({ previousSecretHash: null, previousSecretExpiresAt: null })
     .where(eq(apiClientsTable.id, client.id)).returning();
@@ -366,7 +377,10 @@ router.post("/integration/destinations/:id/test-event", async (req, res): Promis
 });
 
 router.get("/integration/deliveries", async (req, res): Promise<void> => {
+  const { restricted, allowed } = projectFilter(req);
+  if (restricted && allowed.size === 0) { res.json([]); return; }
   const conditions: SQL[] = [];
+  if (restricted) conditions.push(inArray(integrationEventsTable.projectId, [...allowed]));
   if (typeof req.query.destinationId === "string" && UUID_RE.test(req.query.destinationId)) conditions.push(eq(destinationDeliveriesTable.destinationId, req.query.destinationId));
   if (typeof req.query.status === "string" && ["pending", "delivered", "dead"].includes(req.query.status)) conditions.push(eq(destinationDeliveriesTable.status, req.query.status));
   const limit = Math.min(500, Math.max(1, Number(req.query.limit ?? 100) || 100));
@@ -424,14 +438,17 @@ function connectorView(c: typeof pullConnectorsTable.$inferSelect) {
   return { ...rest, hasSecret: !!secretEnc };
 }
 
-function validateConnector(type: string, config: Record<string, unknown>): string | null {
+function validateConnector(type: string, config: Record<string, unknown>, secret?: string | null): string | null {
   if (type === "rest") {
     const url = String(config.url ?? "");
     const check = checkOutboundUrl(url);
     return check.ok ? null : check.error;
   }
   if (type === "sql") {
-    try { assertSelectOnly(String(config.query ?? "")); } catch (e) { return (e as Error).message; }
+    try {
+      assertSelectOnly(String(config.query ?? ""));
+      if (secret) parseSqlConnectionHost(secret);
+    } catch (e) { return (e as Error).message; }
     return null;
   }
   if (type === "modbus") {
@@ -456,7 +473,8 @@ router.post("/integration/connectors", async (req, res): Promise<void> => {
   const name = typeof b.name === "string" ? b.name.trim().slice(0, 120) : "";
   if (!name) { res.status(400).json({ error: "Name is required" }); return; }
   const config = b.config && typeof b.config === "object" && !Array.isArray(b.config) ? b.config as Record<string, unknown> : {};
-  const problem = validateConnector(type, config);
+  const secret = typeof b.secret === "string" && b.secret.length ? b.secret : null;
+  const problem = validateConnector(type, config, secret);
   if (problem) { res.status(400).json({ error: problem, code: "invalid_config" }); return; }
   const id = randomUUID();
   const [row] = await db.insert(pullConnectorsTable).values({
@@ -464,7 +482,7 @@ router.post("/integration/connectors", async (req, res): Promise<void> => {
     projectId: typeof b.projectId === "string" && UUID_RE.test(b.projectId) ? b.projectId : null,
     enabled: false,
     intervalSec: Math.min(86_400, Math.max(5, Math.floor(Number(b.intervalSec ?? 60)) || 60)),
-    config, secretEnc: typeof b.secret === "string" && b.secret ? encryptSecret(b.secret, secretContext(id)) : null,
+    config, secretEnc: secret ? encryptSecret(secret, secretContext(id)) : null,
   }).returning();
   void logActivity("connector.created", "connector", id, name, type, req);
   res.status(201).json(connectorView(row!));
@@ -489,7 +507,13 @@ router.put("/integration/connectors/:id", async (req, res): Promise<void> => {
     set.config = b.config as Record<string, unknown>;
   }
   // Omitted = keep; empty string = clear (same convention as destinations).
-  if (b.secret !== undefined) set.secretEnc = typeof b.secret === "string" && b.secret ? encryptSecret(b.secret, secretContext(id)) : null;
+  if (b.secret !== undefined) {
+    const nextSecret = typeof b.secret === "string" && b.secret ? b.secret : null;
+    if (nextSecret && current.type === "sql") {
+      try { parseSqlConnectionHost(nextSecret); } catch (e) { res.status(400).json({ error: (e as Error).message, code: "invalid_config" }); return; }
+    }
+    set.secretEnc = nextSecret ? encryptSecret(nextSecret, secretContext(id)) : null;
+  }
   if (Object.keys(set).length === 0) { res.status(400).json({ error: "Nothing to change" }); return; }
   const [row] = await db.update(pullConnectorsTable).set(set).where(eq(pullConnectorsTable.id, id)).returning();
   void logActivity(set.enabled === undefined ? "connector.updated" : set.enabled ? "connector.enabled" : "connector.disabled", "connector", id, row!.name,

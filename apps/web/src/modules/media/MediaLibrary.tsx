@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/auth-api";
-import { describeApiError, formatApiError } from "@/lib/validation";
+import { describeApiError, formatApiError, isSafeImageUrl, copyToClipboard } from "@/lib/validation";
 
 /**
  * Uploaded images live on the server (/api/uploads). They used to be stored
@@ -158,6 +158,14 @@ export default function MediaLibrary() {
   function addByUrl() {
     const url = urlInput.trim();
     if (!url) return;
+    if (!isSafeImageUrl(url)) {
+      toast({
+        title: "Invalid image URL",
+        description: "Use an http://, https://, relative /api/uploads/..., or PNG/JPEG/GIF/WebP data URL.",
+        variant: "destructive",
+      });
+      return;
+    }
     const name = urlName.trim() || url.split("/").pop() || "external-image";
     const item: MediaItem = {
       id: crypto.randomUUID(),
@@ -173,7 +181,8 @@ export default function MediaLibrary() {
   }
 
   function copyUrl(item: MediaItem) {
-    navigator.clipboard.writeText(item.url).then(() => {
+    void copyToClipboard(item.url).then((ok) => {
+      if (!ok) return;
       setCopiedId(item.id);
       setTimeout(() => setCopiedId(null), 1800);
       toast({ title: "URL copied to clipboard" });

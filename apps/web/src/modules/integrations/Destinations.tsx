@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
+import { describeApiError, formatApiError } from "@/lib/validation";
 import { useCurrentUser } from "@/contexts/UserContext";
 import { ReadOnlyBanner } from "@/components/RoleGuard";
 import { apiFetch } from "@/lib/auth-api";
@@ -53,7 +54,7 @@ export default function Destinations() {
   const createDest = useMutation({
     mutationFn: async (data: any) => {
       const res = await apiFetch("/api/destinations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) throw new Error(formatApiError(await describeApiError(res)));
       return res.json();
     },
     onSuccess: () => { toast({ title: "Destination created" }); qc.invalidateQueries({ queryKey: DEST_QUERY_KEY }); setOpen(false); form.reset(DEFAULT_VALUES); },
@@ -61,17 +62,22 @@ export default function Destinations() {
   });
 
   const deleteDest = useMutation({
-    mutationFn: async (id: string) => { const res = await apiFetch(`/api/destinations/${id}`, { method: "DELETE" }); if (!res.ok) throw new Error(); },
+    mutationFn: async (id: string) => {
+      const res = await apiFetch(`/api/destinations/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(formatApiError(await describeApiError(res)));
+    },
     onSuccess: () => { toast({ title: "Destination deleted" }); qc.invalidateQueries({ queryKey: DEST_QUERY_KEY }); },
+    onError: (e: any) => toast({ title: "Delete failed", description: e?.message, variant: "destructive" }),
   });
 
   const toggleDest = useMutation({
     mutationFn: async ({ id, enabled }: { id: string; enabled: boolean }) => {
       const res = await apiFetch(`/api/destinations/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
-      if (!res.ok) throw new Error();
+      if (!res.ok) throw new Error(formatApiError(await describeApiError(res)));
       return res.json();
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: DEST_QUERY_KEY }),
+    onError: (e: any) => toast({ title: "Update failed", description: e?.message, variant: "destructive" }),
   });
 
   const DEFAULT_VALUES = {

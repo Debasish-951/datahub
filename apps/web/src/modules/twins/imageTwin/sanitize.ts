@@ -110,7 +110,9 @@ export function sanitizeSvgDocument(text: string, opts: SanitizeOptions = {}): S
   if (/<!DOCTYPE[^>]*\[|<!ENTITY/i.test(text)) throw new Error("The SVG declares entities, which are not accepted.");
   const doc = parser.parseFromString(text.replace(/<!DOCTYPE[^>]*>/gi, ""), "image/svg+xml");
   const root = doc.documentElement as Element | null;
-  if (!root || lname(root) !== "svg" || doc.getElementsByTagName("parsererror").length) throw new Error("This file is not a valid SVG drawing.");
+  if (!root || lname(root) !== "svg" || (root.namespaceURI && root.namespaceURI !== SVG_NS) || doc.getElementsByTagName("parsererror").length) {
+    throw new Error("This file is not a valid SVG drawing.");
+  }
 
   const parts: Part[] = [];
   const usedRefs = new Set<string>();
@@ -130,9 +132,13 @@ export function sanitizeSvgDocument(text: string, opts: SanitizeOptions = {}): S
         keep = (HREF_LOCAL.has(name) && v.startsWith("#")) || (name === "image" && RASTER_DATA.test(v));
         if (keep && v.startsWith("#")) { el.setAttribute(a.name, `#${prefix}${v.slice(1)}`); continue; }
       }
-      if (keep && (URL_ATTRS.has(n) || n === "style") && /url\(/i.test(a.value)) {
-        keep = urlsOk(a.value);
-        if (keep) { el.setAttribute(a.name, rewriteUrls(a.value, prefix)); continue; }
+      if (keep && (URL_ATTRS.has(n) || n === "style")) {
+        // Reject CSS backslash escapes (e.g. `\75rl(...)`) that bypass regex checks before browser CSS parsing.
+        if (a.value.includes("\\")) { keep = false; }
+        else if (/url\(/i.test(a.value)) {
+          keep = urlsOk(a.value);
+          if (keep) { el.setAttribute(a.name, rewriteUrls(a.value, prefix)); continue; }
+        }
       }
       if (!keep) el.removeAttribute(a.name);
     }

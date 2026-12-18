@@ -2,9 +2,10 @@ import { Router, type IRouter } from "express";
 import { respondInvalid } from "../../core/respond";
 import { eq, isNull, sql, and, or, inArray } from "drizzle-orm";
 import {
-  db, assetsTable, attributesTable, assetTemplatesTable, telemetryTable, telemetryRollupsTable, alarmsTable,
-  alarmHistoryTable, alarmRulesTable,
+  db, pool, assetsTable, attributesTable, assetTemplatesTable, telemetryTable, telemetryRollupsTable,
+  telemetryRollups15mTable, alarmsTable, alarmHistoryTable, alarmRulesTable,
 } from "@workspace/db";
+import { activeHolds, holdOverlaps } from "../data-ops/holds.service";
 import { forgetRuleDelays, invalidateAlarmRuleCache, forgetAssetDelays } from "../ingest/ingest.routes";
 import { logActivity } from "../audit/activity-log.routes";
 import { emitLater, projectOf, forgetAssetTree } from "../integration/events";
@@ -222,8 +223,29 @@ router.delete("/assets/:id", async (req, res): Promise<void> => {
   // Resolved before the delete: afterwards the asset is no longer in the tree.
   const deletedProjectId = await projectOf(rootId).catch(() => null);
 
-  // One transaction: a failure part-way used to leave the subtree half deleted,
-  // with assets gone but their attributes, alarms or rules still in place.
+  // Collect full subtree first so we can check legal holds before mutating anything.
+  const preTree = await db.execute<{ id: string }>(sql`
+    WITH RECURSIVE tree AS (
+      SELECT id FROM assets WHERE id = ${rootId}
+      UNION
+      SELECT a.id FROM assets a INNER JOIN tree t ON a.parent_id = t.id
+    )
+    SELECT id FROM tree
+  `);
+  const preIds = preTree.rows.map((r) => r.id);
+  const holds = await activeHolds();
+  const held = preIds.find((id) => holds.some((h) => holdOverlaps(h, { assetId: id, metric: null, from: new Date(0), to: new Date(8.64e15) })));
+  if (held) {
+    res.status(409).json({
+      error: "Cannot delete asset while an active legal hold covers telemetry in this subtree.",
+      code: "hold_conflict",
+      assetId: held,
+    });
+    return;
+  }
+
+  // One transaction for metadata + rollups; raw telemetry is drained in batches post-commit
+  // so large projects do not trip the 30s statement_timeout.
   const { allIds, identifiers, ruleIds } = await db.transaction(async (tx) => {
     // Collect full subtree via recursive CTE (root + all descendants). UNION, not
     // UNION ALL, so a parent cycle in bad data cannot recurse for ever.
@@ -239,10 +261,9 @@ router.delete("/assets/:id", async (req, res): Promise<void> => {
     const identifiers = subtree.rows.map((r) => r.identifier).filter((x): x is string => !!x);
     const now = new Date();
 
-    // Remove dependent rows first — telemetry/attributes/alarms have no FK cascade,
-    // so without this they'd be orphaned and keep showing up (e.g. in the Live Feed).
-    await tx.delete(telemetryTable).where(inArray(telemetryTable.assetId, allIds));
+    // Remove rollups, attributes, and alarms atomically with the asset subtree.
     await tx.delete(telemetryRollupsTable).where(inArray(telemetryRollupsTable.assetId, allIds));
+    await tx.delete(telemetryRollups15mTable).where(inArray(telemetryRollups15mTable.assetId, allIds));
     await tx.delete(attributesTable).where(inArray(attributesTable.assetId, allIds));
 
     // History rows are records and are kept, but any still open are closed:
@@ -273,6 +294,20 @@ router.delete("/assets/:id", async (req, res): Promise<void> => {
     }
     return { allIds, identifiers, ruleIds: rules.map((r) => r.id) };
   });
+
+  // Drain raw telemetry for deleted assets in batches outside the metadata transaction.
+  if (allIds.length > 0) {
+    let deletedRows = 0;
+    do {
+      const batch = await pool.query(
+        `DELETE FROM telemetry WHERE ctid IN (
+           SELECT ctid FROM telemetry WHERE asset_id = ANY($1::uuid[]) LIMIT 5000
+         )`,
+        [allIds],
+      );
+      deletedRows = batch.rowCount ?? 0;
+    } while (deletedRows === 5000);
+  }
 
   // In-memory rule state, only once the transaction has committed.
   for (const id of ruleIds) forgetRuleDelays(id);

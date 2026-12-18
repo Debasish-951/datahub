@@ -114,6 +114,26 @@ export function assertSelectOnly(query: string): void {
   const q = query.trim().replace(/;\s*$/, "");
   if (!/^(select|with)\b/i.test(q)) throw new Error("The query must start with SELECT or WITH.");
   if (q.includes(";")) throw new Error("Only one statement is allowed.");
+  // Strip single-quoted string literals before checking for DML/DDL keywords (e.g. writable CTEs).
+  const stripped = q.replace(/'(?:''|[^'])*'/g, "''");
+  if (/\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|copy|call|into)\b/i.test(stripped)) {
+    throw new Error("Only read-only SELECT queries are permitted.");
+  }
+}
+
+export function parseSqlConnectionHost(secret: string): string {
+  let u: URL;
+  try { u = new URL(secret); } catch { throw new Error("Invalid PostgreSQL connection string."); }
+  if (!["postgres:", "postgresql:"].includes(u.protocol)) {
+    throw new Error("SQL connector URL must start with postgres:// or postgresql://.");
+  }
+  if (u.searchParams.has("host") || u.searchParams.has("hostaddr")) {
+    throw new Error("Connection string query parameters ?host= and ?hostaddr= are not permitted.");
+  }
+  if (!u.hostname || u.hostname.includes(",") || u.hostname.startsWith("/")) {
+    throw new Error("Connection string must specify a single TCP hostname or IP.");
+  }
+  return u.hostname;
 }
 
 async function readSql(c: PullConnector, secret: string | null): Promise<{ readings: Reading[]; watermark?: unknown }> {
@@ -121,7 +141,7 @@ async function readSql(c: PullConnector, secret: string | null): Promise<{ readi
   if (!secret) throw new Error("No connection string is stored for this connector.");
   const query = String(cfg.query ?? "");
   assertSelectOnly(query);
-  const host = new URL(secret).hostname;
+  const host = parseSqlConnectionHost(secret);
   await assertConnectorHost(host);
   const pool = new PgPool({ connectionString: secret, max: 1, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 1_000 });
   try {
@@ -135,8 +155,14 @@ async function readSql(c: PullConnector, secret: string | null): Promise<{ readi
       await client.query("COMMIT");
       const rows = result.rows.slice(0, MAX_RECORDS) as Record<string, unknown>[];
       const readings = toReadings(rows, { deviceId: cfg.deviceId, deviceIdField: cfg.deviceIdColumn, timestampField: cfg.timestampColumn, fields: cfg.fields });
-      const wm = cfg.watermarkColumn && rows.length ? rows[rows.length - 1]![cfg.watermarkColumn] : undefined;
+      const lastRow = rows[rows.length - 1];
+      const wm = cfg.watermarkColumn && lastRow && Object.hasOwn(lastRow, String(cfg.watermarkColumn))
+        ? lastRow[String(cfg.watermarkColumn)]
+        : undefined;
       return { readings, watermark: wm instanceof Date ? wm.toISOString() : wm };
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
     } finally {
       client.release();
     }
@@ -167,22 +193,38 @@ export function decodeRegisters(words: number[], type: ModbusRegister["type"] = 
 function modbusRead(socket: net.Socket, txId: number, unitId: number, fn: 3 | 4, address: number, count: number): Promise<number[]> {
   return new Promise((resolve, reject) => {
     const req = Buffer.alloc(12);
-    req.writeUInt16BE(txId, 0); req.writeUInt16BE(0, 2); req.writeUInt16BE(6, 4);
-    req.writeUInt8(unitId, 6); req.writeUInt8(fn, 7); req.writeUInt16BE(address, 8); req.writeUInt16BE(count, 10);
+    req.writeUInt16BE(txId & 0xffff, 0); req.writeUInt16BE(0, 2); req.writeUInt16BE(6, 4);
+    req.writeUInt8(unitId & 0xff, 6); req.writeUInt8(fn, 7); req.writeUInt16BE(address & 0xffff, 8); req.writeUInt16BE(count & 0xffff, 10);
     let chunks = Buffer.alloc(0);
+    const MAX_FRAME_BYTES = 1024;
     const timer = setTimeout(() => { cleanup(); reject(new Error("Modbus device did not answer within 5 s")); }, 5_000);
     const onData = (d: Buffer) => {
-      chunks = Buffer.concat([chunks, d]);
-      if (chunks.length < 9) return;
-      const len = chunks.readUInt16BE(4);
-      if (chunks.length < 6 + len) return;
-      cleanup();
-      const code = chunks.readUInt8(7);
-      if (code & 0x80) { reject(new Error(`Modbus exception ${chunks.readUInt8(8)} at address ${address}`)); return; }
-      const bytes = chunks.readUInt8(8);
-      const words: number[] = [];
-      for (let i = 0; i < bytes / 2; i++) words.push(chunks.readUInt16BE(9 + i * 2));
-      resolve(words);
+      try {
+        chunks = Buffer.concat([chunks, d]);
+        if (chunks.length > MAX_FRAME_BYTES) {
+          cleanup(); reject(new Error("Modbus frame exceeded maximum size")); return;
+        }
+        if (chunks.length < 9) return;
+        const len = chunks.readUInt16BE(4);
+        if (len < 3 || len > MAX_FRAME_BYTES - 6) {
+          cleanup(); reject(new Error(`Invalid Modbus MBAP length: ${len}`)); return;
+        }
+        if (chunks.length < 6 + len) return;
+        cleanup();
+        const code = chunks.readUInt8(7);
+        if (code & 0x80) { reject(new Error(`Modbus exception ${chunks.readUInt8(8)} at address ${address}`)); return; }
+        const bytes = chunks.readUInt8(8);
+        if (bytes % 2 !== 0 || bytes !== len - 3 || chunks.length < 9 + bytes) {
+          reject(new Error(`Malformed Modbus response length (bytes=${bytes}, mbapLen=${len}, buf=${chunks.length})`));
+          return;
+        }
+        const words: number[] = [];
+        for (let i = 0; i < bytes / 2; i++) words.push(chunks.readUInt16BE(9 + i * 2));
+        resolve(words);
+      } catch (err) {
+        cleanup();
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
     };
     const onError = (e: Error) => { cleanup(); reject(e); };
     function cleanup() { clearTimeout(timer); socket.off("data", onData); socket.off("error", onError); }
@@ -198,6 +240,12 @@ async function readModbus(c: PullConnector): Promise<Reading[]> {
   const unitId = Number(cfg.unitId ?? 1);
   const registers = (Array.isArray(cfg.registers) ? cfg.registers : []) as ModbusRegister[];
   if (!host || !registers.length) throw new Error("Set a host and at least one register.");
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Modbus port must be 1..65535.");
+  for (const reg of registers) {
+    if (!Number.isInteger(reg.address) || reg.address < 0 || reg.address > 65535) {
+      throw new Error(`Invalid Modbus register address: ${reg.address}`);
+    }
+  }
   if (!cfg.deviceId) throw new Error("Set the device id (the asset identifier) the readings belong to.");
   await assertConnectorHost(host);
   const socket = await new Promise<net.Socket>((resolve, reject) => {

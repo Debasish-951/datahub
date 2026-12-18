@@ -56,9 +56,11 @@ export async function attachPrincipal(req: Request, res: Response, next: NextFun
 
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, found.session.userId));
 
-  // The account changed underneath a live session — suspended, deleted, or
-  // locked. Kill the session now rather than waiting for it to expire.
-  if (!user || user.status !== "active" || (user.lockedUntil && user.lockedUntil.getTime() > Date.now())) {
+  // The account changed underneath a live session — suspended or deleted.
+  // Kill the session now rather than waiting for it to expire.
+  // (Brute-force `lockedUntil` blocks new logins in /auth/login without killing
+  // already-authenticated operator sessions.)
+  if (!user || user.status !== "active") {
     await revokeSession(found.session.id, user ? `status_${user.status}` : "user_deleted");
     clearSessionCookies(res);
     req.authFailure = "account_inactive";

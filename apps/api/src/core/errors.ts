@@ -28,8 +28,8 @@ import type { Request } from "express";
  * of exposing a database schema.
  */
 
-/** Explicit opt-in. Not derived from NODE_ENV — see above. */
-const includeDetail = /^(1|true|yes|on)$/i.test(process.env.DEBUG_ERRORS ?? "");
+/** Explicit opt-in, disabled in production regardless of env var. */
+const includeDetail = process.env.NODE_ENV !== "production" && /^(1|true|yes|on)$/i.test(process.env.DEBUG_ERRORS ?? "");
 
 // ── Correlation ──────────────────────────────────────────────────────────────
 

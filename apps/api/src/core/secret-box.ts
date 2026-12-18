@@ -185,7 +185,7 @@ export function encryptSecret(plaintext: string | null | undefined, context: str
   if (isEncrypted(plaintext)) return plaintext;
 
   const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv("aes-256-gcm", currentKey.key, iv);
+  const cipher = createCipheriv("aes-256-gcm", currentKey.key, iv, { authTagLength: 16 });
   cipher.setAAD(Buffer.from(context, "utf8"));
   const ct = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
@@ -229,9 +229,15 @@ export function decryptSecret(stored: string | null | undefined, context: string
   }
 
   try {
-    const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(ivB64, "base64url"));
+    const iv = Buffer.from(ivB64, "base64url");
+    const tag = Buffer.from(tagB64, "base64url");
+    if (iv.length !== IV_BYTES || tag.length !== 16) {
+      logger.error({ context, keyId }, "stored secret has invalid IV or tag length");
+      return null;
+    }
+    const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
     decipher.setAAD(Buffer.from(context, "utf8"));
-    decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
+    decipher.setAuthTag(tag);
     return Buffer.concat([
       decipher.update(Buffer.from(ctB64, "base64url")),
       decipher.final(),

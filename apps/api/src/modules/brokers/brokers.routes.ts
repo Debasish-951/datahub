@@ -11,6 +11,7 @@ import {
 import { logActivity } from "../audit/activity-log.routes";
 import { diffFields } from "../audit/audit-core";
 import { encryptSecret } from "../../core/secret-box";
+import { assertConnectorHost } from "../integration/connectors.service";
 import { refreshMqttSubscribers } from "./mqtt.service";
 import { logger } from "../../core/logger";
 
@@ -77,6 +78,21 @@ router.get("/brokers", async (req, res): Promise<void> => {
   res.json(brokers.map(toClient));
 });
 
+async function validateMqttEndpoint(endpoint: string): Promise<string | null> {
+  let u: URL;
+  try { u = new URL(endpoint); } catch { return "Broker endpoint must be a valid URL."; }
+  if (!["mqtt:", "mqtts:", "ws:", "wss:"].includes(u.protocol)) {
+    return "MQTT broker endpoint must use mqtt://, mqtts://, ws://, or wss://.";
+  }
+  if (!u.hostname) return "Broker endpoint must include a host.";
+  try {
+    await assertConnectorHost(u.hostname);
+  } catch (err) {
+    return err instanceof Error ? err.message : "Broker host is not allowed.";
+  }
+  return null;
+}
+
 router.post("/brokers", async (req, res): Promise<void> => {
   const parsed = CreateBrokerBody.safeParse(req.body);
   if (!parsed.success) {
@@ -84,6 +100,10 @@ router.post("/brokers", async (req, res): Promise<void> => {
     return;
   }
   const body = parsed.data;
+  if (body.type === "mqtt" && body.endpoint) {
+    const endpointErr = await validateMqttEndpoint(body.endpoint);
+    if (endpointErr) { res.status(400).json({ error: endpointErr, code: "invalid_broker_endpoint" }); return; }
+  }
 
   // Topic, client id, credentials and mapping rules used to be dropped here, and
   // the subscriber skips a broker without a topic, so an MQTT broker created in
@@ -144,6 +164,14 @@ router.put("/brokers/:id", async (req, res): Promise<void> => {
   }
 
   const [beforeBroker] = await db.select().from(brokersTable).where(eq(brokersTable.id, params.data.id));
+  if (!beforeBroker) {
+    res.status(404).json({ error: "Broker not found" });
+    return;
+  }
+  if (beforeBroker.type === "mqtt" && body.endpoint) {
+    const endpointErr = await validateMqttEndpoint(body.endpoint);
+    if (endpointErr) { res.status(400).json({ error: endpointErr, code: "invalid_broker_endpoint" }); return; }
+  }
   const [broker] = await db
     .update(brokersTable)
     .set(updateData)

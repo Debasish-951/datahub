@@ -3,8 +3,9 @@ import { createReadStream, promises as fs } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { createHash } from "node:crypto";
 import busboy from "busboy";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, inArray, or, and, isNull } from "drizzle-orm";
 import { db, uploadsTable } from "@workspace/db";
+import { hasPermission } from "../auth/rbac";
 import { logActivity } from "../audit/activity-log.routes";
 import { logger } from "../../core/logger";
 import { AppError, correlationIdOf } from "../../core/errors";
@@ -290,15 +291,34 @@ router.post("/uploads", async (req: Request, res: Response): Promise<void> => {
 router.get("/uploads", validate({ query: z.object({ limit: z.coerce.number().int().min(1).max(200).default(100) }) }),
   async (req, res): Promise<void> => {
     const { limit } = req.query as unknown as { limit: number };
+    const access = req.principal?.access;
+    const userId = req.principal?.user.id ?? null;
+    if (access?.restrictProjects) {
+      const allowed = access.allowedProjects;
+      const cond = allowed.length > 0
+        ? or(inArray(uploadsTable.projectId, allowed), and(isNull(uploadsTable.projectId), userId ? eq(uploadsTable.uploadedBy, userId) : isNull(uploadsTable.uploadedBy)))
+        : (userId ? and(isNull(uploadsTable.projectId), eq(uploadsTable.uploadedBy, userId)) : undefined);
+      if (!cond) { res.json([]); return; }
+      const rows = await db.select().from(uploadsTable).where(cond).orderBy(desc(uploadsTable.createdAt)).limit(limit);
+      res.json(rows.map(toClient));
+      return;
+    }
     const rows = await db.select().from(uploadsTable).orderBy(desc(uploadsTable.createdAt)).limit(limit);
     res.json(rows.map(toClient));
   });
+
+function canAccessUpload(req: Request, row: typeof uploadsTable.$inferSelect): boolean {
+  const access = req.principal?.access;
+  if (!access?.restrictProjects) return true;
+  if (row.projectId) return access.allowedProjects.includes(row.projectId);
+  return !!req.principal?.user.id && row.uploadedBy === req.principal.user.id;
+}
 
 // ── GET /uploads/:id/content ─────────────────────────────────────────────────
 router.get("/uploads/:id/content", validate({ params: IdParams }), async (req, res): Promise<void> => {
   const { id } = req.params as unknown as { id: string };
   const [row] = await db.select().from(uploadsTable).where(eq(uploadsTable.id, id)).limit(1);
-  if (!row) throw new AppError(404, "not_found", "That file could not be found.");
+  if (!row || !canAccessUpload(req, row)) throw new AppError(404, "not_found", "That file could not be found.");
 
   const filePath = resolveStoredPath(row.id, row.extension);
   if (!filePath) throw new AppError(404, "not_found", "That file could not be found.");
@@ -361,6 +381,12 @@ function safeDownloadName(originalName: string, extension: string): string {
 // ── DELETE /uploads/:id ──────────────────────────────────────────────────────
 router.delete("/uploads/:id", validate({ params: IdParams }), async (req, res): Promise<void> => {
   const { id } = req.params as unknown as { id: string };
+  const [existing] = await db.select().from(uploadsTable).where(eq(uploadsTable.id, id)).limit(1);
+  if (!existing || !canAccessUpload(req, existing)) throw new AppError(404, "not_found", "That file could not be found.");
+  const isAdmin = req.principal ? hasPermission(req.principal.access, "manage_users") : false;
+  if (!isAdmin && existing.uploadedBy && existing.uploadedBy !== req.principal?.user.id) {
+    throw new AppError(403, "insufficient_permission", "You may only delete files you uploaded.");
+  }
   const [row] = await db.delete(uploadsTable).where(eq(uploadsTable.id, id)).returning();
   if (!row) throw new AppError(404, "not_found", "That file could not be found.");
 

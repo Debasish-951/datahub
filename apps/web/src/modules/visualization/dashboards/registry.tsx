@@ -589,11 +589,12 @@ export const WidgetView = memo(function WidgetView({ widget, refreshNonce, dashT
   if (t === "image") {
     // imageUrl is what the edit panel's image field writes (an /api/uploads
     // link from the Media Library, or any URL); src is the old default key.
-    const src = String(c.imageUrl || c.src || "").trim();
-    if (!src) {
-      return <div className="h-full w-full flex items-center justify-center text-muted-foreground text-xs text-center px-2">Set an image URL in the Edit Widget panel.</div>;
+    const raw = String(c.imageUrl || c.src || "").trim();
+    const isSafe = raw && ((raw.startsWith("/") && !raw.startsWith("//")) || /^https?:\/\//i.test(raw) || /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(raw));
+    if (!isSafe) {
+      return <div className="h-full w-full flex items-center justify-center text-muted-foreground text-xs text-center px-2">Set a valid image URL in the Edit Widget panel.</div>;
     }
-    return <img src={src} alt={c.title ?? ""} className="h-full w-full object-contain" draggable={false} />;
+    return <img src={raw} alt={c.title ?? ""} className="h-full w-full object-contain" draggable={false} />;
   }
 
   const CHART_TYPES = [...MULTI_SERIES_TYPES, "sparkline", "scatter", "heatmap", "table"];
