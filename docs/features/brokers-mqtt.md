@@ -29,7 +29,8 @@ Manages external broker configs (`brokers`), persistent MQTT ingestion (`mqtt.se
    - Subscribes **only** `type === "mqtt"` brokers with both `endpoint` and `mqttTopic` (`clean: false`, QoS `1`, `reconnectPeriod: 5000`, `connectTimeout: 10000`, client ID via `mqttClientIdFor()`).
    - Decrypts password using exact AAD `"brokers.mqttPassword"`.
    - `InflightGate(MAX_INFLIGHT = process.env.MQTT_MAX_INFLIGHT || 4)` holds `client.handleMessage` `done()` callbacks to backpressure the broker.
-   - Incoming JSON: applies `mappingRules` on `body.data` if `body.data` is an object, falls back `body.deviceId = broker.mqttClientId` if missing, delegates to `normalise()` + `processNormalised()` in `modules/ingest/ingest.routes.ts`, increments `brokers.totalRequests`, and logs invalid/empty payloads via `recordIngestRejection({ source: "mqtt", ... })`.
+   - Validates broker URLs via `validateMqttEndpoint()` (`mqtt`/`mqtts`/`ws`/`wss` + `assertConnectorHost`) on save and before `mqtt.connect()`.
+   - Incoming JSON: enforces `1 MB` payload limit and `checkJsonStructure()` from `core/validation.ts`, applies `mappingRules` on `body.data` if `body.data` is an object (ignoring prototype-pollution keys), falls back `body.deviceId = broker.mqttClientId` if missing, delegates to `normalise()` + `processNormalised()` in `modules/ingest/ingest.routes.ts`, increments `brokers.totalRequests`, and logs invalid/empty payloads via `recordIngestRejection({ source: "mqtt", ... })`.
    - Status changes update `brokers.status`, insert into `broker_events`, and broadcast WS `"broker_status"`. `"close"` checks `activeClients.get(broker.id) === client` before writing `"disconnected"`.
 3. **RBAC & Scoping**:
    - `core/middleware/authorize.ts` `ROUTE_RULES`: reads require module `"brokers"`; writes/deletes require `permission: "manage_brokers"` + `module: "brokers"`.
@@ -41,4 +42,5 @@ Manages external broker configs (`brokers`), persistent MQTT ingestion (`mqtt.se
 
 - `azure_iot` and `azure_event_hub` rows are passive metadata only (no consumer connects; `connectionNote` explains to use HTTP ingest).
 - `Brokers.tsx` Add dialog lists `http_api` and renders `httpMethod`/`httpAuthHeader`/`httpApiKey` inputs, but `onSubmit` does not send them and `openapi.yaml` `CreateBrokerBody.type` only allows `[mqtt, rest_api, azure_iot, azure_event_hub]`. Active HTTP/SQL/Modbus polling lives in Integration Hub (`/api/integration/connectors`).
+- `Brokers.tsx` `IngestEndpointPanel` displays one unified `.../payload` URL per project (the `Single | Batch` toggle was removed because `/payload` accepts flat JSON, nested JSON, and arrays).
 - `Brokers.tsx` currently supports Create, Delete, and `IngestEndpointPanel` (`GET /api/api-clients`); editing an existing broker, configuring `mappingRules`, and wiring the `Refresh` button (`Brokers.tsx:353`) are not implemented in the UI yet.

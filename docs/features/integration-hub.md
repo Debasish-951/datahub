@@ -126,8 +126,14 @@ A connector that starts failing emits `connector.error` once, not on every run.
   - Domain helpers & services: `events.ts`, `signing.ts`, `client-auth.ts`, `idempotency.ts`, `sandbox.ts`, `v1-openapi.ts`, `delivery-worker.service.ts`, `connectors.service.ts`
   - Routes: `integration.routes.ts`, `v1.routes.ts`, `api-clients.routes.ts`, `destinations.routes.ts`, `export.routes.ts`
   - Core helpers: `apps/api/src/core/{outbound-url,secret-box}.ts`, `apps/api/src/core/middleware/apiKeyAuth.ts`
-  - Tests: `apps/api/src/tests/{integration-hub,export-scope,p2-data}.test.ts`
+  - Tests: `apps/api/src/tests/{integration-hub,export-scope,p2-data,audit-remediation}.test.ts`
 - Schema: `packages/db/src/schema/integrations.ts`, plus `packages/db/src/schema/api_clients.ts` and `packages/db/src/schema/destinations.ts`
 - UI (`apps/web/src/modules/integrations/`):
   - Hub & classic views: `ApiClientsHub.tsx` / `ApiClients.tsx`, `DestinationsHub.tsx` / `Destinations.tsx`, `ConnectionsHub.tsx` / `IntegrationHub.tsx`, `GuideHub.tsx` / `NodeRedDocs.tsx`, `shared.tsx`
   - In-app manual generators: `apps/web/src/modules/integrations/docs/{content,content_v11,content_v22,pdfGenerator,docxGenerator}.ts`
+
+## Security Hardening Notes
+
+- **API client scope ceilings (`api-clients.routes.ts`, `integration.routes.ts`)**: `refuseIfOutOfScope()` and `loadClient(..., { requireCeiling: true })` enforce `ungrantableScopes()` across `PUT`, `rotate`, `end-grace`, `revoke`, `restore`, `DELETE`, and `regenerate-ingest-url`.
+- **Pull connectors (`connectors.service.ts`)**: `modbusRead` bounds frame sizes (`MAX_FRAME_BYTES = 1024`), validates register ranges/ports, and catches handler errors; `parseSqlConnectionHost()` rejects `?host=`/`?hostaddr=` overrides and Unix sockets; `assertSelectOnly()` rejects DML/DDL keywords and rolls back failed queries.
+- **OAuth & deliveries (`v1.routes.ts`, `integration.routes.ts`)**: `POST /oauth/token` is rate-limited (`oauthTokenLimiter`) with guarded `decodeURIComponent`; `GET /integration/deliveries` filters by `projectFilter(req)`.

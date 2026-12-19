@@ -93,7 +93,7 @@ export function buildDocumentContent_v22(): ContentItem[] {
       "Telemetry ingest - HTTP (single, array and batch) and MQTT, with four auto-detected payload formats.",
       "Attributes - static, dynamic, metric and timestamp attributes, plus runtime values computed from expressions.",
       "Asset templates - reusable attribute sets, built from a device payload or an Excel/CSV worksheet.",
-      "Visualization - a dashboard hierarchy with ownership and sharing, the standard widget set plus 104 Pro widgets, SPC lines, live updates.",
+      "Visualization - a dashboard hierarchy with ownership and sharing, the standard widget set plus 127 Pro & telemetry widgets (3-tab sidebar with legacy duplicates hidden), SPC lines, live updates, shared caching.",
       "Live Feed - live operations view of assets, sensors and events.",
       "Live Twin - 2D, asset, process and plant twins and a 3D Builder linked to live asset data.",
       "AI Advisor - plain-language questions about assets, health, failures and recommendations, and AI Reports written for executives, managers or engineers.",
@@ -611,12 +611,13 @@ export function buildDocumentContent_v22(): ContentItem[] {
       ]
     ),
     h3("Pro widgets"),
-    p("104 additional widgets in thirteen groups:"),
+    p("127 additional widgets in sixteen groups (with 9 superseded legacy types hidden from the Add Widget sidebar while staying compatible with saved dashboards, organized under Essentials / Industry / All tabs):"),
     table(
       ["Set", "Groups"],
       [
         ["52 general widgets", "Charts Pro, Instruments, Equipment, Plant Status, Alarms & Operations, Analytics, Energy, Process"],
         ["52 equipment widgets", "Utilities, Process Equipment, Pharma & Cold Chain, HVAC & Water, Power & Facility"],
+        ["23 telemetry & industry widgets", "Dual-Axis, Histogram, Correlation Matrix, 3-Axis Vibration Compass, Bearing Health, 3-Phase Balance & PF, Asset Summary Banner, Uptime Ribbon, Leaderboard, Exceedance, Energy/Flow Split, EV Charger, ToU Demand, Microgrid, Manufacturing & Fleet, Water/Oil & Gas, Building & Telecom"],
       ]
     ),
     p("Equipment widgets take named inputs (for example a chiller's supply and return temperatures) and show sample data until their inputs are bound."),
@@ -1237,7 +1238,7 @@ docs/                Architecture, API, feature maps, security and operations do
       ["Method", "Path", "Description"],
       [
         ["POST", "/ingest/payload", "One payload or an array of payloads"],
-        ["POST", "/ingest/batch", "Array of payloads"],
+        ["POST", "/ingest/batch", "Backwards-compatible alias for arrays (use unified /ingest/payload for any shape)"],
         ["POST", "/ingest/validate", "Dry run, nothing stored"],
         ["POST", "/ingest/k/:clientId/{payload,batch,validate}", "Same, bound to one API client"],
         ["POST", "/ingest/e/:token/{payload,batch,validate}", "Same, authenticated by the token in the URL"],
@@ -1373,8 +1374,8 @@ docs/                Architecture, API, feature maps, security and operations do
       ["Format", "Shape", "Metric keys"],
       [
         ["flat", "Metrics beside deviceId at the root", "field"],
-        ["nested-metrics", "{ deviceId, metrics: { ... } }", "field"],
-        ["nested-data", "{ deviceId, data: { ... } } with optional sensor, asset and measurement point names", "field"],
+        ["nested-metrics", "{ deviceId, metrics: { ... } }", "field or dot-joined path (deep-flattened)"],
+        ["nested-data", "{ deviceId, data: { ... } } with optional sensor, asset and measurement point names", "field or dot-joined path (deep-flattened)"],
         ["nested-root", "Objects and arrays below the root", "Dot-joined path; array items keyed by their machine or name field"],
       ]
     ),
@@ -1688,7 +1689,7 @@ viewer: view`),
         ["VITE_CLASSIC_AUDIT_LOG", "off", "true restores the earlier Audit Log page"],
         ["VITE_CLASSIC_LIVE_FEED", "off", "true restores the earlier Live Feed page"],
         ["VITE_CLASSIC_INTEGRATION_HUB", "off", "true hides the new Integration Hub tabs (Access, Usage, Delivery, Delivery log, Pull connectors, API v1 reference, Webhook signatures, Alerts)"],
-        ["VITE_DISABLE_PRO_WIDGETS", "off", "true hides the 104 Pro widgets"],
+        ["VITE_DISABLE_PRO_WIDGETS", "off", "true hides the 127 Pro & telemetry widgets"],
         ["VITE_DISABLE_PLANT_TWIN_3D", "off", "true offers only 2D twins"],
         ["VITE_DISABLE_NOTIFICATION_CHANNELS", "off", "true hides Email/WhatsApp/SMS and Notification Groups"],
         ["VITE_READABLE_URLS", "off", "true uses readable page addresses"],

@@ -12,7 +12,8 @@ The Visualization widget library has 127 expanded widgets on top of the original
 
 | Path | Holds |
 |---|---|
-| `artifacts/iot-platform/src/features/dashboards/pro/defs.ts` | Catalogue: type key, label, icon, size, binding kind, settings fields, data-needed text |
+| `apps/web/src/modules/visualization/dashboards/pro/defs.ts` | Catalogue: type key, label, icon, size, binding kind, settings fields, data-needed text |
+| `pro/telemetry/defs.ts`, `pro/telemetry/core.tsx`, `pro/telemetry/industry.tsx` | 23 telemetry & industry-specific widgets (core/pump/analytics + Manufacturing, Energy, Water/O&G, Building/Telecom) + `ESSENTIAL_WIDGET_TYPES` & `INDUSTRY_CATEGORY_NAMES` |
 | `pro/charts.tsx` | Charts Pro |
 | `pro/instruments.tsx` | Instruments and Equipment |
 | `pro/status.tsx` | Plant Status, Alarms & Operations |

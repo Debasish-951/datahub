@@ -1350,12 +1350,24 @@ router.post(["/ingest/batch", "/ingest/k/:clientId/batch", "/ingest/e/:token/bat
 router.get("/telemetry/:assetId/metrics", async (req, res): Promise<void> => {
   const { assetId } = req.params;
   if (!UUID_RE.test(assetId)) { res.status(400).json({ error: "Invalid assetId" }); return; }
-  const rows = await db
-    .selectDistinct({ metric: telemetryTable.metric })
-    .from(telemetryTable)
-    .where(eq(telemetryTable.assetId, assetId))
-    .orderBy(telemetryTable.metric);
-  res.json(rows.map((r) => r.metric));
+  // Recursive loose index scan (skip-scan) over idx_telemetry_asset_metric_ts
+  // so listing distinct tags is O(k log n) instead of scanning all historical rows.
+  const result = await db.execute<{ metric: string }>(sql`
+    WITH RECURSIVE t AS (
+      (SELECT metric FROM telemetry WHERE asset_id = ${assetId}::uuid ORDER BY metric ASC LIMIT 1)
+      UNION ALL
+      SELECT (
+        SELECT metric FROM telemetry
+        WHERE asset_id = ${assetId}::uuid AND metric > t.metric
+        ORDER BY metric ASC LIMIT 1
+      )
+      FROM t
+      WHERE t.metric IS NOT NULL
+    )
+    SELECT metric FROM t WHERE metric IS NOT NULL ORDER BY metric ASC
+  `);
+  res.setHeader("Cache-Control", "private, max-age=15");
+  res.json(result.rows.map((r) => r.metric));
 });
 
 router.get("/telemetry/:assetId", async (req, res): Promise<void> => {
@@ -1368,6 +1380,17 @@ router.get("/telemetry/:assetId", async (req, res): Promise<void> => {
   if (query.data.from) conditions.push(gte(telemetryTable.timestamp, query.data.from as unknown as Date));
   if (query.data.to)   conditions.push(lte(telemetryTable.timestamp, query.data.to as unknown as Date));
   const limit = Math.min(5000, Math.max(1, Number(query.data.limit ?? 100) || 100));
+  // Optional lightweight projection for chart widgets (only timestamp + value).
+  if (req.query.compact === "1") {
+    const records = await db
+      .select({ timestamp: telemetryTable.timestamp, value: telemetryTable.value })
+      .from(telemetryTable)
+      .where(and(...conditions))
+      .orderBy(desc(telemetryTable.timestamp))
+      .limit(limit);
+    res.json(records);
+    return;
+  }
   const records = await db.select().from(telemetryTable).where(and(...conditions))
     .orderBy(desc(telemetryTable.timestamp)).limit(limit);
   res.json(records);

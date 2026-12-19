@@ -139,10 +139,10 @@ These changes add columns, a sequence, indexes and the `audit_alerts` table. Aft
 
 | File | Purpose |
 |---|---|
-| `artifacts/api-server/src/lib/audit-core.ts` | Diffs and redaction, hashing and verification, the safety-net decision, sensitive rules, filter parsing (tested in `tests/audit.test.ts`) |
-| `artifacts/api-server/src/lib/audit-store.ts` | Writing entries, trigger, backfill, verify, prune, settings, alerts, search, summary |
-| `artifacts/api-server/src/lib/audit-context.ts` | Per-request context (AsyncLocalStorage) and `markAudited()` |
-| `artifacts/api-server/src/middleware/audit.ts` | The safety net |
-| `artifacts/api-server/src/routes/activity_log.ts` | `logActivity()` and the endpoints |
-| `artifacts/iot-platform/src/pages/ActivityLog.tsx` | The page (`ActivityLogClassic.tsx` is the earlier one) |
-| `artifacts/iot-platform/src/features/auditLog/` | Shared pieces (`HistoryButton`, detail sheet, timeline) and the PDF export |
+| `apps/api/src/modules/audit/audit-core.ts` | Diffs and redaction, hashing and verification, the safety-net decision, sensitive rules, filter parsing (tested in `tests/audit.test.ts`) |
+| `apps/api/src/modules/audit/audit-store.ts` | Writing entries, `BEFORE INSERT` `seq` trigger guard, parameterized backfill, verify, prune, settings, alerts, search, summary (`seq` is `NOT NULL` + `activity_logs_asset_idx`) |
+| `apps/api/src/modules/audit/audit-context.ts` | Per-request context (AsyncLocalStorage) and `markAudited()` |
+| `apps/api/src/core/middleware/audit.ts` | The safety net |
+| `apps/api/src/modules/audit/activity-log.routes.ts` | `logActivity()` and the endpoints |
+| `apps/web/src/modules/audit/ActivityLog.tsx` | The page (`ActivityLogClassic.tsx` is the earlier one) |
+| `apps/web/src/modules/audit/` | Shared pieces (`HistoryButton`, detail sheet, timeline) and the PDF export |

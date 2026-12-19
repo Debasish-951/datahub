@@ -9,9 +9,9 @@ An enterprise-grade industrial IoT data acquisition, monitoring, and analytics p
 | Area | Highlights |
 |------|-----------|
 | **Asset management** | Unlimited-depth hierarchy, attribute CRUD, template library, maintenance mode |
-| **Telemetry ingest** | HTTP single / batch / validate and MQTT; multi-format payload normalisation |
+| **Telemetry ingest** | Unified HTTP `/payload` (flat, nested `metrics`/`data`, trees, arrays; `/batch` alias) and MQTT; deep dot-flattening, deadlock retry, skip-scan tag lookup, `?compact=1` |
 | **Alarm engine** | Threshold and rate-of-change rules; webhook delivery; acknowledge workflow; full history |
-| **Visualisation** | Analytics workspace, tab-per-graph, 20 chart types (11 Recharts + 9 ECharts: heatmap, boxplot, correlation, treemap, sankey, pareto, control, calendar, FFT), real + demo overlays |
+| **Visualisation** | Dashboard tree (`viz_nodes`) with sharing & optimistic locking, 3-tab Widget Library (`Essentials`/`Industry`/`All`), 127 Pro & telemetry/industry widgets (9 legacy duplicates hidden from sidebar), shared `seriesCache`, multi-tier rollups |
 | **Live feed** | Live Operations Center — live sensor feed, asset status, health ranking, event timeline; freshness-based live badge |
 | **Authentication** | Server-side sessions (HttpOnly cookie + CSRF token), invitation and activation links, password reset, lockout, rate limits; API keys for gateways |
 | **Data management** | Storage analytics, configurable retention policies, on-demand pruning |

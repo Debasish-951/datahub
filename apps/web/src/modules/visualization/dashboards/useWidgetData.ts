@@ -17,8 +17,20 @@ export interface Point { t: string; v: number; ts: number }
  * mid-hover) stutter under a fast refresh interval even when the line hadn't
  * actually moved. Comparing serialized content is cheap next to a repaint.
  */
-function sameSeries(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+function sameSeries(a: Record<string, any>[], b: Record<string, any>[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i];
+    if (x.ts !== y.ts) return false;
+    const xk = Object.keys(x), yk = Object.keys(y);
+    if (xk.length !== yk.length) return false;
+    for (let j = 0; j < xk.length; j++) {
+      const k = xk[j];
+      if (x[k] !== y[k]) return false;
+    }
+  }
+  return true;
 }
 
 /** A series request that failed (network error = status 0). Callers keep the last data. */
@@ -27,10 +39,27 @@ class SeriesFetchError extends Error {
   constructor(status: number) { super(`series fetch failed (${status})`); this.status = status; }
 }
 
+// ── Shared in-flight deduplication + short-TTL series cache ──────────────────
+// Multiple widgets on the same dashboard often bind the same (asset, tag, range).
+// Sharing in-flight promises and caching briefly collapses duplicate HTTP calls
+// and DB queries without sacrificing live polling responsiveness.
+type RawSeriesPoint = { timestamp: string; value: number | null };
+const SERIES_CACHE_MAX = 300;
+const seriesCache = new Map<string, { at: number; ttl: number; p: Promise<RawSeriesPoint[]> }>();
+onUserReset(() => seriesCache.clear());
+
+function seriesCacheSet(key: string, ttl: number, p: Promise<RawSeriesPoint[]>) {
+  if (seriesCache.size >= SERIES_CACHE_MAX) {
+    const oldest = seriesCache.keys().next().value;
+    if (oldest !== undefined) seriesCache.delete(oldest);
+  }
+  seriesCache.set(key, { at: Date.now(), ttl, p });
+}
+
 // Fetch one tag's raw or server-bucketed series for the given time config —
 // shared by useTelemetrySeries/useMultiSeries. Mirrors AnalyticsKpi.tsx's
 // fetchOneSeries so both dashboards aggregate identically.
-async function fetchSeriesRaw(assetId: string, tag: string, timeCfg: TimeCfg): Promise<{ timestamp: string; value: number | null }[]> {
+async function fetchSeriesRaw(assetId: string, tag: string, timeCfg: TimeCfg, refreshSec = 0): Promise<RawSeriesPoint[]> {
   const { from, to } = getFromTo(timeCfg);
   const rawMinutes = effectiveRangeMinutes(timeCfg);
   const rangeMin = (timeCfg.customFrom || rawMinutes < 0) ? Infinity : Math.max(rawMinutes, 60);
@@ -45,40 +74,54 @@ async function fetchSeriesRaw(assetId: string, tag: string, timeCfg: TimeCfg): P
     : timeCfg.aggType === "count" ? "count"
     : "avg_val";
 
-  // A non-2xx here silently became "no data" with no trace of why — which is exactly how
-  // the query-param date-coercion bug (fixed in lib/api-spec/orval.config.ts; short
-  // ranges 400'd while long ranges used a different, unaffected endpoint) went unnoticed.
-  // Logging the response keeps the next such break visible in the console instead of
-  // looking identical to a genuinely empty range.
-  //
-  // A failed request THROWS rather than returning an empty series: the callers
-  // keep whatever they last showed. Treating a 429 or a 5xx as "no rows" blanked
-  // every chart on the dashboard the moment the API pushed back.
-  if (useAgg) {
-    const p = new URLSearchParams({ assetId, metric: tag, from, to, bucket, limit: "2000" });
-    const res = await apiFetch(`/api/system/aggregate?${p}`).catch((e) => { console.warn("[widget] aggregate fetch failed", e); return null; });
+  // Bucketed long-range queries can share a longer TTL; live rolling windows use a
+  // short TTL aligned below refreshSec so every poll still brings fresh points.
+  const baseTtl = useAgg ? (rangeMin >= 1440 ? 20_000 : 10_000) : 2_500;
+  const ttl = refreshSec > 0 ? Math.min(baseTtl, Math.max(800, refreshSec * 800)) : baseTtl;
+  // Quantize rolling window key to TTL buckets so sibling widgets mounted a few
+  // milliseconds apart hit the exact same cache entry.
+  const bucketMs = Math.max(1000, ttl);
+  const fromQ = timeCfg.customFrom ? from : String(Math.floor(new Date(from).getTime() / bucketMs) * bucketMs);
+  const toQ = timeCfg.customTo ? to : String(Math.floor(new Date(to).getTime() / bucketMs) * bucketMs);
+  const cacheKey = `${useAgg ? "agg" : "raw"}|${assetId}|${tag}|${bucket}|${aggField}|${fromQ}|${toQ}`;
+
+  const hit = seriesCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.p;
+
+  const p = (async (): Promise<RawSeriesPoint[]> => {
+    if (useAgg) {
+      const qs = new URLSearchParams({ assetId, metric: tag, from, to, bucket, limit: "2000" });
+      const res = await apiFetch(`/api/system/aggregate?${qs}`).catch((e) => { console.warn("[widget] aggregate fetch failed", e); return null; });
+      if (!res) throw new SeriesFetchError(0);
+      if (!res.ok) {
+        console.warn(`[widget] /api/system/aggregate?${qs} → ${res.status}`, await res.text().catch(() => ""));
+        throw new SeriesFetchError(res.status);
+      }
+      const json = await res.json();
+      const mapped = (json.data ?? []).map((d: any) => {
+        const raw = d[aggField] ?? d.avg_val ?? d.max_val ?? d.min_val ?? null;
+        return { timestamp: d.bucket, value: raw !== null ? parseFloat(String(raw)) : null };
+      });
+      return gapFill(mapped, bucket);
+    }
+    const qs = new URLSearchParams({ metric: tag, from, to, limit: "500", compact: "1" });
+    const res = await apiFetch(`/api/telemetry/${assetId}?${qs}`).catch((e) => { console.warn("[widget] telemetry fetch failed", e); return null; });
     if (!res) throw new SeriesFetchError(0);
     if (!res.ok) {
-      console.warn(`[widget] /api/system/aggregate?${p} → ${res.status}`, await res.text().catch(() => ""));
+      console.warn(`[widget] /api/telemetry/${assetId}?${qs} → ${res.status}`, await res.text().catch(() => ""));
       throw new SeriesFetchError(res.status);
     }
     const json = await res.json();
-    const mapped = (json.data ?? []).map((d: any) => {
-      const raw = d[aggField] ?? d.avg_val ?? d.max_val ?? d.min_val ?? null;
-      return { timestamp: d.bucket, value: raw !== null ? parseFloat(String(raw)) : null };
-    });
-    return gapFill(mapped, bucket);
-  }
-  const p = new URLSearchParams({ metric: tag, from, to, limit: "500" });
-  const res = await apiFetch(`/api/telemetry/${assetId}?${p}`).catch((e) => { console.warn("[widget] telemetry fetch failed", e); return null; });
-  if (!res) throw new SeriesFetchError(0);
-  if (!res.ok) {
-    console.warn(`[widget] /api/telemetry/${assetId}?${p} → ${res.status}`, await res.text().catch(() => ""));
-    throw new SeriesFetchError(res.status);
-  }
-  const json = await res.json();
-  const rows: any[] = Array.isArray(json) ? json : [];
-  return rows.map((r) => ({ timestamp: r.timestamp, value: r.value != null ? parseFloat(String(r.value)) : null }));
+    const rows: any[] = Array.isArray(json) ? json : [];
+    return rows.map((r) => ({ timestamp: r.timestamp, value: r.value != null ? parseFloat(String(r.value)) : null }));
+  })().catch((err) => {
+    // Do not cache transient errors so the next poll retries immediately.
+    seriesCache.delete(cacheKey);
+    throw err;
+  });
+
+  seriesCacheSet(cacheKey, ttl, p);
+  return p;
 }
 
 // Fetch a telemetry series for one asset+tag over a time range, optionally polling.
@@ -99,7 +142,7 @@ export function useTelemetrySeries(assetId?: string, tag?: string, timeCfg: Time
     const load = async () => {
       setLoading(true);
       try {
-        const rows = await fetchSeriesRaw(assetId, tag, timeCfg);
+        const rows = await fetchSeriesRaw(assetId, tag, timeCfg, refreshSec);
         if (cancelled) return;
         const next = rows.map((r) => {
           const ts = new Date(r.timestamp).getTime();
@@ -138,7 +181,7 @@ export function useMultiSeries(assetId: string | undefined, tags: string[], time
       // One failed tag keeps the whole previous set rather than showing a
       // partial chart that looks like a series went to zero.
       try { await Promise.all(tags.map(async (tag) => {
-        const series = await fetchSeriesRaw(assetId, tag, timeCfg);
+        const series = await fetchSeriesRaw(assetId, tag, timeCfg, refreshSec);
         for (const row of series) {
           const ts = new Date(row.timestamp).getTime(); const v = row.value;
           if (v == null || isNaN(v)) continue;
@@ -181,7 +224,7 @@ export function useSeriesSet(series: SeriesSpec[], timeCfg: TimeCfg = {}, refres
     const load = async () => {
       const byTs: Record<number, any> = {};
       try { await Promise.all(valid.map(async (s) => {
-        const rawSeries = await fetchSeriesRaw(s.assetId!, s.tag!, timeCfg);
+        const rawSeries = await fetchSeriesRaw(s.assetId!, s.tag!, timeCfg, refreshSec);
         for (const row of rawSeries) {
           const ts = new Date(row.timestamp).getTime(); const v = row.value;
           if (v == null || isNaN(v)) continue;

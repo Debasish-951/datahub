@@ -145,3 +145,10 @@ Server environment variables: `TELEMETRY_ROLLUPS`, `STORAGE_DISK_PATH`, `ARCHIVE
 ## Deploying
 
 New tables: `telemetry_rollups`, `telemetry_rollups_15m`, `job_state`, `retention_runs`, `backup_runs`, `system_alerts`, `data_holds`, `data_archives`, `data_change_requests`, `ingest_rejections`. Run `pnpm --filter @workspace/db run push` before starting the new API. On first start the summaries build in the background (about five minutes per level for 40 million readings in tests).
+
+## Security Hardening Notes
+
+- **Two-person governance (`approve_data_changes`)**: Legal hold release, change request approvals, retention policy deletions, and `body.approval` edits require the admin-only `approve_data_changes` permission.
+- **Archives (`archive.service.ts`)**: Checks `stat()` (`410 archive_file_missing`), verifies SHA-256 before restore, inserts legal holds before rows, and streams downloads/restores via `stream/promises.pipeline()`.
+- **System alert webhooks (`system-alerts.service.ts`)**: Validates webhook URLs via `checkOutboundUrl()` and delivers through `safeFetch()`.
+- **Database health vacuum (`data-ops.routes.ts`)**: Uses nested `try/finally` around `pool.connect()` to guarantee `RESET statement_timeout` and client release.

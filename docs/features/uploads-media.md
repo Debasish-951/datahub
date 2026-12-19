@@ -6,7 +6,7 @@ Streaming multipart uploads (`busboy`), byte-sniffed file-type detection, bounde
 
 | Layer | File | Responsibility |
 |---|---|---|
-| DB Schema | `packages/db/src/schema/uploads.ts` | `uploadsTable` (`originalName`, `mimeType`, `sha256`, `scanStatus`, `uploadedBy`) |
+| DB Schema | `packages/db/src/schema/uploads.ts` | `uploadsTable` (`originalName`, `mimeType`, `sha256`, `scanStatus`, `uploadedBy`, `projectId`) |
 | Backend Module | `apps/api/src/modules/uploads/{uploads.routes.ts,storage.ts,file-types.ts,image-info.ts,scanner.ts}` | Streaming routes, `uploadStorage` (`UPLOAD_DIR` or `var/uploads`), magic/GLB checks, `clamd` scanner |
 | RBAC | `apps/api/src/core/middleware/authorize.ts` | Routes require `assets` module (writes/deletes require `manage_assets`) |
 | UI Page | `apps/web/src/modules/media/MediaLibrary.tsx` | Server media upload/list + legacy `localStorage` (`ws-media-library-v1`) URL links |
