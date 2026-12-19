@@ -16,6 +16,8 @@ import { Chiller, KwTr, CoolingTower, AirComp, DraftFan, Boiler, BoilerEff, Comb
 import { HeatEx, FurnaceZones, Separator, Reactor, TankFarm, GasDetect, FlowBalance, Permissives, SurgeMap, PumpCurve, DistColumn, Pipeline, TurbineGen, Flare, DustCollector } from "./equip/process";
 import { Cleanroom, EnvCompliance, Mkt, Sterilizer, ColdRoom, Psychro, PwLoop, Lyophilizer, Ahu, FilterLoad, RoPlant, Etp } from "./equip/compliance";
 import { Pue, RackHeat, Ups, DgSet, Transformer, Sld, MotorHealth, MaintDue, SolarPv, BatteryString, RackPdu, LeakFire } from "./equip/power";
+import { DualAxis, Histogram, CorrMatrix, VibCompass, BearingHealth, PhaseBalance, AssetHero, UptimeRibbon, Leaderboard, Exceedance, SankeyFlow } from "./telemetry/core";
+import { CncSpindle, ProdPaceTakt, ConveyorJam, EvCharger, TouLoad, Microgrid, WaterProbe, Wellhead, DmaLeak, IaqComfort, FleetReefer, RfSignal } from "./telemetry/industry";
 
 export { PRO_CATEGORIES, PRO_TYPES, PRO_MULTI_TYPES, PRO_SINGLE_TYPES, PRO_SCOPE_TYPES, proDef } from "./defs";
 export type { ProProps } from "./common";
@@ -40,6 +42,13 @@ const RENDERERS: Record<string, (p: ProProps) => React.ReactNode> = {
   lyophilizer: Lyophilizer, ahu: Ahu, filterload: FilterLoad, roplant: RoPlant, etp: Etp,
   pue: Pue, rackheat: RackHeat, ups: Ups, dgset: DgSet, transformer: Transformer, sld: Sld, motorhealth: MotorHealth, maintdue: MaintDue,
   solarpv: SolarPv, batterystring: BatteryString, rackpdu: RackPdu, leakfire: LeakFire,
+  // Telemetry & industry-specific widgets (telemetry/)
+  dualaxis: DualAxis, histogram: Histogram, corrmatrix: CorrMatrix, vibcompass: VibCompass,
+  bearinghealth: BearingHealth, phasebalance: PhaseBalance, assethero: AssetHero,
+  uptimeribbon: UptimeRibbon, leaderboard: Leaderboard, exceedance: Exceedance, sankeyflow: SankeyFlow,
+  cncspindle: CncSpindle, prodpacetakt: ProdPaceTakt, conveyorjam: ConveyorJam, evcharger: EvCharger,
+  touload: TouLoad, microgrid: Microgrid, waterprobe: WaterProbe, wellhead: Wellhead,
+  dmaleak: DmaLeak, iaqcomfort: IaqComfort, fleetreefer: FleetReefer, rfsignal: RfSignal,
 };
 
 /**

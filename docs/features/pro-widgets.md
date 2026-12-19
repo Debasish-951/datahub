@@ -1,9 +1,12 @@
 # Expanded widget library ("Pro" widgets)
 
-The Visualization widget library has 104 more widgets on top of the original set, in thirteen library groups:
+The Visualization widget library has 127 expanded widgets on top of the original set, in sixteen library groups:
 
 - 52 general widgets: Charts Pro, Instruments, Equipment, Plant Status, Alarms & Operations, Analytics, Energy and Process.
 - 52 equipment and industry widgets: Utilities, Process Equipment, Pharma & Cold Chain, HVAC & Water, and Power & Facility. These were previewed as Sets 6–12 of the widget gallery.
+- 23 telemetry & industry-specific widgets (`pro/telemetry/*`): added into their matching groups (Dual-Axis Chart, Distribution Histogram, Correlation Matrix, 3-Axis Vibration Compass, Bearing Health DE/NDE, 3-Phase Balance & PF, Asset Summary Banner, Uptime / SLA Ribbon, Top-N Leaderboard, Threshold Exceedance, Energy / Flow Split, EV Charger Bay Status, ToU Demand & Tariff, Microgrid Power Balance) plus 3 new groups (`Manufacturing & Fleet`, `Water, Oil & Gas`, `Building & Telecom`).
+- 9 exact legacy duplicates (`line`, `bar`, `stackarea`, `donut`, `gauge`, `thermometer`, `tank`, `table`, `sitemap`) are hidden from the Add Widget sidebar via `LIBRARY_HIDDEN_TYPES` in `registry.tsx` while staying registered for backwards compatibility with saved dashboards.
+- `WidgetPanel.tsx` organizes the library into 3 tabs (`Essentials`, `Industry`, `All`) with collapsible categories.
 
 ## Where the code is
 

@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useListAssets } from "@workspace/api-client-react";
-import { WIDGET_CATEGORIES, PALETTE, SERIES_COLORS, widgetDef, CARD_ICONS, CARD_ICON_KEYS, GROUPED_TYPES, MULTI_SERIES_TYPES, GAUGE_STYLES, isWidgetTypeEnabled } from "./registry";
+import { WIDGET_CATEGORIES, PALETTE, SERIES_COLORS, widgetDef, CARD_ICONS, CARD_ICON_KEYS, GROUPED_TYPES, MULTI_SERIES_TYPES, GAUGE_STYLES, isWidgetTypeEnabled, isWidgetInLibrary } from "./registry";
 import { useMetricChoices } from "./useWidgetData";
 import { ColorField } from "./ColorField";
 import { AssetPickerDialog } from "./AssetPickerDialog";
@@ -395,6 +395,7 @@ export function WidgetConfigPanel({
             {/* A saved widget of a type that is now switched off still needs its
                 own entry, or the dropdown would show some other type. */}
             {!isWidgetTypeEnabled(type) && <option value={type}>{widgetDef(type)?.label ?? type} (not available)</option>}
+            {isWidgetTypeEnabled(type) && !isWidgetInLibrary(type) && <option value={type}>{widgetDef(type)?.label ?? type} (legacy)</option>}
           </select>
         </Field>
 

@@ -225,8 +225,23 @@ const HIDDEN_TYPES = new Set<string>([
 ]);
 export function isWidgetTypeEnabled(type: string): boolean { return !HIDDEN_TYPES.has(type); }
 
+/**
+ * Legacy types superseded 1:1 by newer Pro/real widgets. They stay registered
+ * in ALL_WIDGET_CATEGORIES / BY_TYPE so existing saved dashboards continue to
+ * render unchanged, but are hidden from the "Add Widget" library to remove
+ * duplicates.
+ */
+const LIBRARY_HIDDEN_TYPES = new Set<string>(
+  FEATURES.proWidgets
+    ? ["line", "bar", "stackarea", "donut", "gauge", "thermometer", "tank", "table", "sitemap"]
+    : [],
+);
+export function isWidgetInLibrary(type: string): boolean {
+  return isWidgetTypeEnabled(type) && !LIBRARY_HIDDEN_TYPES.has(type);
+}
+
 export const WIDGET_CATEGORIES: { name: string; items: WidgetDef[] }[] = ALL_WIDGET_CATEGORIES
-  .map((c) => ({ ...c, items: c.items.filter((it) => isWidgetTypeEnabled(it.type)) }))
+  .map((c) => ({ ...c, items: c.items.filter((it) => isWidgetInLibrary(it.type)) }))
   .filter((c) => c.items.length > 0);
 
 // Built from the full list so a saved widget of a hidden type still has a label and icon.

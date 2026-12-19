@@ -30,6 +30,7 @@ import {
   Wifi, BellRing, StickyNote, Sparkles,
 } from "lucide-react";
 import { EQUIP_CATEGORIES } from "./equip/defs";
+import { TELEMETRY_WIDGETS } from "./telemetry/defs";
 
 export type ProBind = "single" | "multi" | "scope" | "none";
 
@@ -250,6 +251,17 @@ export const PRO_CATEGORIES: { name: string; items: ProDef[] }[] = [
 
 // Equipment and industry widgets (Sets 6–12 of the gallery) live in equip/defs.ts.
 PRO_CATEGORIES.push(...EQUIP_CATEGORIES);
+
+// Additional telemetry & industry-specific widgets placed into their matching
+// category (or appended as new industry categories).
+for (const w of TELEMETRY_WIDGETS) {
+  let group = PRO_CATEGORIES.find((c) => c.name === w.category);
+  if (!group) {
+    group = { name: w.category, items: [] };
+    PRO_CATEGORIES.push(group);
+  }
+  group.items.push(w);
+}
 
 const BY_TYPE: Record<string, ProDef> = {};
 for (const c of PRO_CATEGORIES) for (const it of c.items) BY_TYPE[it.type] = it;
