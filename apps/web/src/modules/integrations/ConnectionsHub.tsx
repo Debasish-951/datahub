@@ -39,7 +39,11 @@ const TYPE_INFO: Record<CType, { label: string; icon: React.ElementType; blurb: 
 export default function ConnectionsHub() {
   if (FEATURES.classicIntegrationHub) return <IntegrationHubClassic />;
   return (
-    <HubTabs tabs={[{ id: "overview", label: "Overview" }, { id: "connectors", label: "Pull connectors" }, { id: "alerts", label: "Alerts" }]}>
+    <HubTabs tabs={[
+      { id: "overview", label: "Overview" },
+      { id: "connectors", label: "Pull connectors" },
+      { id: "alerts", label: "Alerts" },
+    ]}>
       {(tab) => tab === "overview" ? <IntegrationHubClassic />
         : <div className="p-6 space-y-4">
             {tab === "connectors" && <ConnectorsTab />}

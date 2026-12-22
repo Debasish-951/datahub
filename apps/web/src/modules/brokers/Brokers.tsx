@@ -12,7 +12,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useForm } from "react-hook-form";
 import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Trash2, CheckCircle2, XCircle, AlertCircle, Wifi, Copy, Info, History, ChevronDown, KeyRound, FolderOpen } from "lucide-react";
+import { Plus, Trash2, CheckCircle2, XCircle, AlertCircle, Wifi, Copy, Info, History, ChevronDown, KeyRound, FolderOpen, Pencil, RefreshCw } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/contexts/UserContext";
@@ -20,7 +20,7 @@ import { ReadOnlyBanner } from "@/components/RoleGuard";
 import { useWsEvents } from "@/hooks/useWsEvents";
 import BrokerHistoryTimeline from "@/modules/brokers/BrokerHistoryTimeline";
 import { Link } from "wouter";
-import { apiGet } from "@/lib/auth-api";
+import { apiFetch, apiGet } from "@/lib/auth-api";
 import { HistoryButton } from "@/modules/audit/shared";
 
 const TYPE_LABELS: Record<string, string> = {
@@ -269,6 +269,9 @@ export default function Brokers() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [mappingRules, setMappingRules] = useState<{ from: string; to: string }[]>([]);
+  const [savingEdit, setSavingEdit] = useState(false);
   const { canAction } = useCurrentUser();
 
   const { data: brokers } = useListBrokers();
@@ -289,26 +292,73 @@ export default function Brokers() {
     defaultValues: {
       name: "", type: "mqtt", endpoint: "",
       mqttTopic: "", mqttUsername: "", mqttPassword: "", mqttClientId: "",
-      httpMethod: "POST", httpAuthHeader: "X-API-Key", httpApiKey: "",
     },
   });
   const watchType = form.watch("type");
 
-  function onSubmit(data: any) {
+  function openCreate() {
+    setEditingId(null);
+    setMappingRules([]);
+    form.reset({ name: "", type: "mqtt", endpoint: "", mqttTopic: "", mqttUsername: "", mqttPassword: "", mqttClientId: "" });
+    setOpen(true);
+  }
+
+  function openEdit(broker: any) {
+    setEditingId(broker.id);
+    setMappingRules(Array.isArray(broker.mappingRules) ? broker.mappingRules.map((r: any) => ({ from: String(r.from ?? ""), to: String(r.to ?? "") })) : []);
+    form.reset({
+      name: broker.name ?? "",
+      type: broker.type ?? "mqtt",
+      endpoint: broker.endpoint ?? "",
+      mqttTopic: broker.mqttTopic ?? "",
+      mqttUsername: broker.mqttUsername ?? "",
+      mqttPassword: "",
+      mqttClientId: broker.mqttClientId ?? "",
+    });
+    setOpen(true);
+  }
+
+  async function onSubmit(data: any) {
+    const cleanRules = mappingRules.filter((r) => r.from.trim() && r.to.trim());
+    const payload = {
+      name: data.name,
+      type: data.type,
+      endpoint: data.endpoint || null,
+      ...(data.type === "mqtt" && {
+        mqttTopic: data.mqttTopic || null,
+        mqttClientId: data.mqttClientId || null,
+        mqttUsername: data.mqttUsername || null,
+        mappingRules: cleanRules,
+        ...(data.mqttPassword ? { mqttPassword: data.mqttPassword } : {}),
+      }),
+    };
+
+    if (editingId) {
+      setSavingEdit(true);
+      try {
+        const res = await apiFetch(`/api/brokers/${editingId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          throw new Error(body?.error ?? `HTTP ${res.status}`);
+        }
+        toast({ title: "Broker updated" });
+        qc.invalidateQueries({ queryKey: getListBrokersQueryKey() });
+        setOpen(false);
+        setEditingId(null);
+      } catch (err: any) {
+        toast({ title: "Broker not updated", description: err?.message ?? "Update failed.", variant: "destructive" });
+      } finally {
+        setSavingEdit(false);
+      }
+      return;
+    }
+
     createBroker.mutate(
-      {
-        data: {
-          name: data.name, type: data.type, endpoint: data.endpoint || null,
-          // The MQTT fields were shown in the form but never sent, so a broker
-          // created here had no topic and the subscriber skipped it.
-          ...(data.type === "mqtt" && {
-            mqttTopic: data.mqttTopic || null,
-            mqttClientId: data.mqttClientId || null,
-            mqttUsername: data.mqttUsername || null,
-            ...(data.mqttPassword ? { mqttPassword: data.mqttPassword } : {}),
-          }),
-        } as any,
-      },
+      { data: payload as any },
       {
         onError: (err: unknown) => {
           toast({ title: "Broker not created", description: (err as Error)?.message ?? "The server refused the request.", variant: "destructive" });
@@ -317,9 +367,10 @@ export default function Brokers() {
           toast({ title: "Broker created" });
           qc.invalidateQueries({ queryKey: getListBrokersQueryKey() });
           setOpen(false);
+          setMappingRules([]);
           form.reset();
         },
-      }
+      },
     );
   }
 
@@ -337,9 +388,18 @@ export default function Brokers() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button size="sm" variant="outline">Refresh</Button>
+          <Button
+            size="sm" variant="outline"
+            onClick={() => {
+              qc.invalidateQueries({ queryKey: getListBrokersQueryKey() });
+              qc.invalidateQueries({ queryKey: ["api-clients-endpoints"] });
+              toast({ title: "Refreshed" });
+            }}
+          >
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
+          </Button>
           {canAction("manage_brokers", "brokers") && (
-            <Button size="sm" onClick={() => setOpen(true)} data-testid="add-broker-btn">
+            <Button size="sm" onClick={openCreate} data-testid="add-broker-btn">
               <Plus className="w-4 h-4 mr-1.5" /> Add
             </Button>
           )}
@@ -444,13 +504,22 @@ export default function Brokers() {
                         </button>
                         <HistoryButton targetId={broker.id} targetName={broker.name} size="icon" variant="ghost" label={false} className="h-6 w-6 text-muted-foreground" />
                         {canAction("manage_brokers", "brokers") && (
-                          <button className="text-muted-foreground hover:text-destructive transition-colors"
-                            onClick={() => deleteBroker.mutate({ id: broker.id }, {
-                              onSuccess: () => { toast({ title: "Broker deleted" }); qc.invalidateQueries({ queryKey: getListBrokersQueryKey() }); },
-                            })}
-                            data-testid={`delete-broker-${broker.id}`}>
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <>
+                            <button
+                              className="text-muted-foreground hover:text-primary transition-colors"
+                              onClick={() => openEdit(broker)}
+                              title="Edit broker & mapping rules"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button className="text-muted-foreground hover:text-destructive transition-colors"
+                              onClick={() => deleteBroker.mutate({ id: broker.id }, {
+                                onSuccess: () => { toast({ title: "Broker deleted" }); qc.invalidateQueries({ queryKey: getListBrokersQueryKey() }); },
+                              })}
+                              data-testid={`delete-broker-${broker.id}`}>
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -474,10 +543,10 @@ export default function Brokers() {
         </table>
       </div>
 
-      {/* Add Broker Dialog */}
-      <Dialog open={open} onOpenChange={setOpen}>
+      {/* Add / Edit Broker Dialog */}
+      <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setEditingId(null); }}>
         <DialogContent className="max-w-lg" data-testid="add-broker-dialog">
-          <DialogHeader><DialogTitle>Add Broker</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{editingId ? "Edit Broker" : "Add Broker"}</DialogTitle></DialogHeader>
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
@@ -497,7 +566,6 @@ export default function Brokers() {
                       <SelectContent>
                         <SelectItem value="mqtt">MQTT</SelectItem>
                         <SelectItem value="rest_api">REST API (Push)</SelectItem>
-                        <SelectItem value="http_api">HTTP API (Poll)</SelectItem>
                         <SelectItem value="azure_iot">Azure IoT Hub</SelectItem>
                         <SelectItem value="azure_event_hub">Azure Event Hub</SelectItem>
                       </SelectContent>
@@ -530,6 +598,7 @@ export default function Brokers() {
                   <TabsList className="h-7 text-xs">
                     <TabsTrigger value="connection" className="text-xs">Connection</TabsTrigger>
                     <TabsTrigger value="auth"       className="text-xs">Auth</TabsTrigger>
+                    <TabsTrigger value="mapping"    className="text-xs">Mapping Rules ({mappingRules.length})</TabsTrigger>
                   </TabsList>
                   <TabsContent value="connection" className="space-y-3 mt-3">
                     <FormField control={form.control} name="mqttTopic" render={({ field }) => (
@@ -551,51 +620,52 @@ export default function Brokers() {
                       <FormItem><FormLabel>Username</FormLabel><FormControl><Input {...field} /></FormControl></FormItem>
                     )} />
                     <FormField control={form.control} name="mqttPassword" render={({ field }) => (
-                      <FormItem><FormLabel>Password</FormLabel><FormControl><Input type="password" {...field} /></FormControl></FormItem>
+                      <FormItem>
+                        <FormLabel>Password</FormLabel>
+                        <FormControl><Input type="password" placeholder={editingId ? "Leave blank to keep existing" : ""} {...field} /></FormControl>
+                      </FormItem>
                     )} />
+                  </TabsContent>
+                  <TabsContent value="mapping" className="space-y-2 mt-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-muted-foreground">Rename payload keys inside <code>data</code> before ingest</span>
+                      <Button type="button" size="sm" variant="outline" className="h-7 text-xs"
+                        onClick={() => setMappingRules((r) => [...r, { from: "", to: "" }])}>
+                        <Plus className="w-3 h-3 mr-1" /> Add Rule
+                      </Button>
+                    </div>
+                    {mappingRules.length === 0 && (
+                      <p className="text-xs text-muted-foreground py-2">No mapping rules configured.</p>
+                    )}
+                    {mappingRules.map((rule, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <Input className="h-7 text-xs font-mono" placeholder="from_key" value={rule.from}
+                          onChange={(e) => setMappingRules((rs) => rs.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)))} />
+                        <span className="text-xs text-muted-foreground">→</span>
+                        <Input className="h-7 text-xs font-mono" placeholder="to_key" value={rule.to}
+                          onChange={(e) => setMappingRules((rs) => rs.map((x, j) => (j === i ? { ...x, to: e.target.value } : x)))} />
+                        <Button type="button" size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                          onClick={() => setMappingRules((rs) => rs.filter((_, j) => j !== i))}>
+                          <Trash2 className="w-3 h-3" />
+                        </Button>
+                      </div>
+                    ))}
                   </TabsContent>
                 </Tabs>
               )}
 
-              {/* HTTP API specific fields */}
-              {watchType === "http_api" && (
-                <div className="space-y-3 rounded-md border border-border bg-muted/30 p-3">
-                  <p className="text-xs font-medium text-muted-foreground">HTTP API Configuration</p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <FormField control={form.control} name="httpMethod" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Method</FormLabel>
-                        <Select value={field.value} onValueChange={field.onChange}>
-                          <FormControl><SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger></FormControl>
-                          <SelectContent>
-                            <SelectItem value="GET">GET</SelectItem>
-                            <SelectItem value="POST">POST</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </FormItem>
-                    )} />
-                    <FormField control={form.control} name="httpAuthHeader" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Auth Header</FormLabel>
-                        <FormControl><Input placeholder="X-API-Key" {...field} /></FormControl>
-                      </FormItem>
-                    )} />
-                  </div>
-                  <FormField control={form.control} name="httpApiKey" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>API Key / Token</FormLabel>
-                      <FormControl><Input type="password" placeholder="sk-..." {...field} /></FormControl>
-                    </FormItem>
-                  )} />
-                  <div className="rounded-sm bg-blue-50 dark:bg-blue-950/30 text-xs text-blue-700 dark:text-blue-400 px-2.5 py-1.5">
-                    The platform will poll this endpoint and forward the response to the ingest pipeline.
-                  </div>
+              {watchType === "rest_api" && (
+                <div className="rounded-sm bg-blue-50 dark:bg-blue-950/30 text-xs text-blue-700 dark:text-blue-400 px-2.5 py-2">
+                  For active HTTP/SQL/Modbus polling, configure a Pull Connector under{" "}
+                  <Link href="/integration-hub" className="underline font-medium">Integration Hub → Connections</Link>.
                 </div>
               )}
 
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-                <Button type="submit" disabled={createBroker.isPending} data-testid="save-broker-btn">Add</Button>
+                <Button type="submit" disabled={createBroker.isPending || savingEdit} data-testid="save-broker-btn">
+                  {editingId ? "Save Changes" : "Add"}
+                </Button>
               </DialogFooter>
             </form>
           </Form>

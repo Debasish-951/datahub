@@ -463,48 +463,47 @@ export function AssetVizPanel({ nodeId, nodeName, reloadKey, futuristic, toolbar
 
   const toolbar = (
     <>
-      <div className="flex items-baseline gap-1.5 min-w-0">
-        {inHeader && <span className="text-muted-foreground shrink-0">›</span>}
-        <h2 className="text-sm font-bold truncate leading-tight">{nodeName ?? "Dashboard"}</h2>
-        <span className="text-[11px] text-muted-foreground leading-tight whitespace-nowrap">
+      <div className="flex items-center gap-1.5 min-w-0 shrink">
+        {inHeader && <span className="text-muted-foreground shrink-0 text-xs">›</span>}
+        <h2 className="text-sm font-bold truncate leading-none">{nodeName ?? "Dashboard"}</h2>
+        <span className="hidden xl:inline text-[11px] text-muted-foreground leading-none whitespace-nowrap shrink-0">
           {customWidgets.length} widget{customWidgets.length !== 1 ? "s" : ""}
         </span>
       </div>
 
-      {/* `ml-auto` rather than a flex-1 title: keeps the controls hard right whether
-          this renders in the page header or as the panel's own bar. */}
-      <div className="ml-auto flex items-center gap-2 flex-wrap justify-end">
-        <span className={cn("inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full font-medium", wsBadge.cls)}>
+      {/* Compact single-line right group so every control aligns horizontally with Back & History. */}
+      <div className="ml-auto flex items-center gap-1 flex-nowrap shrink-0">
+        <span className={cn("inline-flex items-center gap-1 h-7 text-[11px] px-2 rounded-full font-medium shrink-0 whitespace-nowrap", wsBadge.cls)}>
           <wsBadge.icon className="w-3 h-3" /> {wsBadge.label}
         </span>
 
         {/* Dashboard-wide auto-refresh */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button onClick={refreshAll} title="Refresh all widgets now" className="p-1.5 rounded hover:bg-muted text-muted-foreground">
+        <div className="flex items-center gap-1 shrink-0">
+          <button onClick={refreshAll} title="Refresh all widgets now" className="h-7 w-7 inline-flex items-center justify-center rounded-md hover:bg-muted text-muted-foreground">
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
-          <Switch checked={dashRefreshEnabled} onCheckedChange={setDashRefreshEnabled} className="scale-90" />
-          <span className={cn("text-xs", dashRefreshEnabled ? "text-green-600" : "text-muted-foreground")}>{dashRefreshEnabled ? "On" : "Off"}</span>
+          <Switch checked={dashRefreshEnabled} onCheckedChange={setDashRefreshEnabled} className="scale-75 -mx-1" />
+          <span className={cn("text-[11px] w-4 whitespace-nowrap", dashRefreshEnabled ? "text-green-600" : "text-muted-foreground")}>{dashRefreshEnabled ? "On" : "Off"}</span>
           <Select value={String(dashRefreshInterval)} onValueChange={(v) => setDashRefreshInterval(Number(v))}>
-            <SelectTrigger className="h-8 w-20 text-xs"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-7 w-[64px] px-2 text-[11px]"><SelectValue /></SelectTrigger>
             <SelectContent>{REFRESH_INTERVALS.map((r) => <SelectItem key={r.ms} value={String(r.ms)}>{r.label}</SelectItem>)}</SelectContent>
           </Select>
         </div>
 
         {/* Dashboard-wide time range — read LIVE by any widget that has not set its
             own range in its clock-icon popover; never copied into a widget's config. */}
-        <div className="flex items-center gap-1.5 shrink-0" title="Applies to widgets that haven't set their own time range">
-          <Clock className="w-3.5 h-3.5 text-muted-foreground" />
+        <div className="flex items-center gap-1 shrink-0" title="Applies to widgets that haven't set their own time range">
+          <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0 ml-0.5" />
           {/* Every range that this control can apply on its own. WTD/MTD/YTD belong
               here — getFromTo implements all three and they need no extra input — but
               "Custom range" does not: it is meaningless without two dates, and the
               calendar button beside this is where those are entered. */}
           <Select value={dashTimeCfg?.rangeMinutes != null ? String(dashTimeCfg.rangeMinutes) : ""} onValueChange={(v) => applyGlobalRange(Number(v))}>
-            <SelectTrigger className="h-8 w-40 text-xs">
+            <SelectTrigger className="h-7 w-[116px] px-2 text-[11px]">
               {/* Children override: with no "Custom range" item left to supply the
                   trigger's text, an active custom range would otherwise leave this
                   looking empty — as though no range were set at all. */}
-              <SelectValue placeholder="Set all ranges…">{isDashCustom ? "Custom range" : undefined}</SelectValue>
+              <SelectValue placeholder="All ranges…">{isDashCustom ? "Custom range" : undefined}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               {RANGES.filter((r) => r.minutes !== -1).map((r) => <SelectItem key={r.minutes} value={String(r.minutes)}>{r.label}</SelectItem>)}
@@ -515,9 +514,9 @@ export function AssetVizPanel({ nodeId, nodeName, reloadKey, futuristic, toolbar
             onOpenChange={(o) => { if (o) seedCustomRange(); setRangePopoverOpen(o); }}
           >
             <PopoverTrigger asChild>
-              <Button variant="outline" size="sm"
+              <Button variant="outline" size="sm" className="h-7 w-7 p-0"
                 title={isDashCustom ? "Edit the custom date range" : "Custom date range for all widgets"}>
-                <CalendarDays className="w-4 h-4" />
+                <CalendarDays className="w-3.5 h-3.5" />
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" sideOffset={6} collisionPadding={10}
@@ -551,10 +550,10 @@ export function AssetVizPanel({ nodeId, nodeName, reloadKey, futuristic, toolbar
           </Popover>
         </div>
 
-        <Button variant="outline" size="sm" onClick={() => setFullscreen((f) => !f)} title="Fullscreen">{fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}</Button>
+        <Button variant="outline" size="sm" className="h-7 w-7 p-0" onClick={() => setFullscreen((f) => !f)} title="Fullscreen">{fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}</Button>
         {widgetClipboard && !readOnly && (
-          <Button variant="outline" size="sm" onClick={pasteWidget} title={`Paste "${widgetClipboard.config?.title || widgetDef(widgetClipboard.type)?.label || widgetClipboard.type}"`}>
-            <ClipboardPaste className="w-4 h-4 mr-1" /> Paste
+          <Button variant="outline" size="sm" className="h-7 px-2 text-xs whitespace-nowrap" onClick={pasteWidget} title={`Paste "${widgetClipboard.config?.title || widgetDef(widgetClipboard.type)?.label || widgetClipboard.type}"`}>
+            <ClipboardPaste className="w-3.5 h-3.5 mr-1" /> Paste
           </Button>
         )}
         {/* Always visible — a conditionally-hidden Save button is a Save button
@@ -564,22 +563,24 @@ export function AssetVizPanel({ nodeId, nodeName, reloadKey, futuristic, toolbar
             diffs the full widget list against the last saved snapshot. */}
         {!readOnly && <Button
           size="sm"
+          className="h-7 px-2 text-xs whitespace-nowrap"
           variant={saveError ? "destructive" : dirty ? "default" : "outline"}
           disabled={!dirty && !saveError}
           onClick={saveNow}
           title={saveError ? `Not saved: ${saveError}` : dirty ? "Save widgets" : "All changes saved"}
         >
-          <Save className="w-4 h-4 mr-1" /> {saveError ? "Not saved" : dirty ? "Save" : "Saved"}
+          <Save className="w-3.5 h-3.5 mr-1" /> {saveError ? "Not saved" : dirty ? "Save" : "Saved"}
         </Button>}
         {!readOnly && <Button
           size="sm"
+          className="h-7 px-2.5 text-xs whitespace-nowrap"
           onClick={() => {
             if (rightPanelMode) closePanel();
             else { setSelectedWidgetId(null); setShowLibrary(true); }
           }}
           title={rightPanelMode ? "Close panel" : "Add a widget"}
         >
-          {rightPanelMode ? <X className="w-4 h-4 mr-1" /> : <Plus className="w-4 h-4 mr-1" />}
+          {rightPanelMode ? <X className="w-3.5 h-3.5 mr-1" /> : <Plus className="w-3.5 h-3.5 mr-1" />}
           {rightPanelMode ? "Close" : "Add Widget"}
         </Button>}
       </div>

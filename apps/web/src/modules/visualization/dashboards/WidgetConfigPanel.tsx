@@ -569,14 +569,31 @@ export function WidgetConfigPanel({
 
                 {multiSeries && (
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <Label className="text-xs font-medium">{roles ? "Further inputs, in order" : "Overlay Attributes (multi-series)"}</Label>
-                      <button
-                        onClick={() => set({ overlays: [...overlays, { assetId: draft.assetId, tag: "" }] })}
-                        className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-orange-300 text-black hover:bg-orange-400"
-                      >
-                        <Plus className="w-2.5 h-2.5" /> {roles && roles[overlays.length + 1] ? `Add: ${roles[overlays.length + 1].replace(/ \(.*$/, "")}` : "Add Series"}
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {roles && overlays.length + 1 < roles.length && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const missing = roles.length - 1 - overlays.length;
+                              const extras = Array.from({ length: missing }, () => ({ assetId: draft.assetId, tag: "" }));
+                              set({ overlays: [...overlays, ...extras] });
+                            }}
+                            className="text-[10px] px-1.5 py-0.5 rounded border border-border bg-muted hover:bg-accent"
+                            title="Create all remaining named input slots at once"
+                          >
+                            All Slots
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => set({ overlays: [...overlays, { assetId: draft.assetId, tag: "" }] })}
+                          className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-orange-300 text-black hover:bg-orange-400"
+                        >
+                          <Plus className="w-2.5 h-2.5" /> {roles && roles[overlays.length + 1] ? `Add: ${roles[overlays.length + 1].replace(/ \(.*$/, "")}` : "Add Series"}
+                        </button>
+                      </div>
                     </div>
                     {overlays.map((ov, i) => (
                       <OverlaySeriesRow

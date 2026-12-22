@@ -221,6 +221,26 @@ export const FEATURES = {
    * Not an access control. See the header of lib/routeSlugs.ts.
    */
   opaqueRoutes: !envOn(import.meta.env.VITE_READABLE_URLS),
+
+  /**
+   * Data Collector (`/data-collector`, modules/integrations/DataCollectorPanel.tsx).
+   *
+   * ON by default for quick on-demand data validation without Node-RED. Hide
+   * anytime with:
+   *
+   *   VITE_DISABLE_DATA_COLLECTOR=true pnpm --filter @workspace/iot-platform build
+   */
+  dataCollector: !envOn(import.meta.env.VITE_DISABLE_DATA_COLLECTOR),
+
+  /**
+   * Flow Builder (`/flow-builder`, modules/integrations/DataCollectorPanel.tsx).
+   *
+   * Built and kept intact in the tree, but hidden from the sidebar and router by
+   * default while Node-RED runs externally. Turn back on anytime with:
+   *
+   *   VITE_ENABLE_FLOW_BUILDER=true pnpm --filter @workspace/iot-platform build
+   */
+  flowBuilder: envOn(import.meta.env.VITE_ENABLE_FLOW_BUILDER),
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

@@ -7,29 +7,48 @@
 
 export type Src = "live" | "demo" | "none";
 export type TagStatus = "ok" | "warn" | "crit" | "nolink";
-export interface TagMeta { key: string; tag: string; n: string; u: string; d: number; rest: number; status: (v: number) => "ok" | "warn" | "crit" }
+export interface ThresholdOverride { warn?: number; crit?: number }
+export interface TagMeta { key: string; tag: string; n: string; u: string; d: number; rest: number; dir?: "hi" | "lo"; warn?: number; crit?: number; status: (v: number) => "ok" | "warn" | "crit" }
 
 const hi = (warn: number, crit: number) => (v: number) => (v >= crit ? "crit" : v >= warn ? "warn" : "ok");
 const lo = (warn: number, crit: number) => (v: number) => (v <= crit ? "crit" : v <= warn ? "warn" : "ok");
 const none = () => "ok" as const;
 
 export const TAGS: Record<string, TagMeta> = {
-  rpm:   { key: "rpm",   tag: "SI-101",  n: "Speed",               u: "rpm",  d: 0, rest: 0,  status: (v) => (v < 100 ? "crit" : "ok") },
-  flow:  { key: "flow",  tag: "FT-101",  n: "Flow",                u: "m³/h", d: 1, rest: 0,  status: lo(80, 10) },
-  pres:  { key: "pres",  tag: "PT-101",  n: "Discharge pressure",  u: "bar",  d: 2, rest: 0,  status: lo(2.5, 1) },
-  vib:   { key: "vib",   tag: "VT-101",  n: "Bearing vibration",   u: "mm/s", d: 1, rest: 0,  status: hi(4.5, 7.1) },
-  temp:  { key: "temp",  tag: "TT-101",  n: "Bearing temperature", u: "°C",   d: 1, rest: 30, status: hi(80, 95) },
+  rpm:   { key: "rpm",   tag: "SI-101",  n: "Speed",               u: "rpm",  d: 0, rest: 0,  dir: "lo", warn: 100, crit: 100, status: (v) => (v < 100 ? "crit" : "ok") },
+  flow:  { key: "flow",  tag: "FT-101",  n: "Flow",                u: "m³/h", d: 1, rest: 0,  dir: "lo", warn: 80,  crit: 10,  status: lo(80, 10) },
+  pres:  { key: "pres",  tag: "PT-101",  n: "Discharge pressure",  u: "bar",  d: 2, rest: 0,  dir: "lo", warn: 2.5, crit: 1,   status: lo(2.5, 1) },
+  vib:   { key: "vib",   tag: "VT-101",  n: "Bearing vibration",   u: "mm/s", d: 1, rest: 0,  dir: "hi", warn: 4.5, crit: 7.1, status: hi(4.5, 7.1) },
+  temp:  { key: "temp",  tag: "TT-101",  n: "Bearing temperature", u: "°C",   d: 1, rest: 30, dir: "hi", warn: 80,  crit: 95,  status: hi(80, 95) },
   amps:  { key: "amps",  tag: "IT-101",  n: "Motor current",       u: "A",    d: 1, rest: 0,  status: none },
-  level: { key: "level", tag: "LT-101",  n: "Tank level",          u: "%",    d: 1, rest: 50, status: hi(85, 92) },
+  level: { key: "level", tag: "LT-101",  n: "Tank level",          u: "%",    d: 1, rest: 50, dir: "hi", warn: 85,  crit: 92,  status: hi(85, 92) },
   valve: { key: "valve", tag: "ZT-101",  n: "Valve opening",       u: "%",    d: 0, rest: 0,  status: none },
-  hxOut: { key: "hxOut", tag: "TT-201",  n: "Cooler outlet",       u: "°C",   d: 1, rest: 30, status: hi(48, 55) },
+  hxOut: { key: "hxOut", tag: "TT-201",  n: "Cooler outlet",       u: "°C",   d: 1, rest: 30, dir: "hi", warn: 48,  crit: 55,  status: hi(48, 55) },
   rx:    { key: "rx",    tag: "TT-301",  n: "Reactor temperature", u: "°C",   d: 1, rest: 30, status: none },
   agit:  { key: "agit",  tag: "SIC-101", n: "Agitator speed",      u: "rpm",  d: 0, rest: 0,  status: none },
 };
+
+export function evalTagStatus(key: string, v: number, override?: ThresholdOverride): "ok" | "warn" | "crit" {
+  const meta = TAGS[key];
+  if (!meta) return "ok";
+  if (override && (override.warn != null || override.crit != null) && meta.dir) {
+    const warn = override.warn ?? meta.warn;
+    const crit = override.crit ?? meta.crit;
+    if (meta.dir === "hi") {
+      if (crit != null && v >= crit) return "crit";
+      if (warn != null && v >= warn) return "warn";
+      return "ok";
+    }
+    if (crit != null && v <= crit) return "crit";
+    if (warn != null && v <= warn) return "warn";
+    return "ok";
+  }
+  return meta.status(v);
+}
 export const MACHINE_KEYS = ["rpm", "flow", "pres", "vib", "temp", "amps"];
 export const PROCESS_KEYS = ["level", "flow", "pres", "valve", "hxOut", "rx", "agit"];
 export const ALIASES: Record<string, string[]> = {
-  rpm: ["speed", "rpm"], flow: ["flow", "flowrate"], pres: ["pressure", "dischargepressure", "pres"], vib: ["vibration", "vib"],
+  rpm: ["speed", "rpm"], flow: ["flow", "flowrate"], pres: ["pressure", "dischargepressure", "pres"], vib: ["overallvelocity", "vibrationoverallvelocity", "vibration", "vib"],
   temp: ["temperature", "bearingtemperature", "temp"], amps: ["current", "amps", "motorcurrent"], level: ["level", "tanklevel"],
   valve: ["valve", "valveopening", "position", "opening"], hxOut: ["outlettemperature", "coolerout", "outlet"], rx: ["reactortemperature", "temperature"], agit: ["agitator", "agitatorspeed", "speed"],
 };

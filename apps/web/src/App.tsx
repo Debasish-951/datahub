@@ -48,9 +48,11 @@ const AssetTemplates = lazy(() => import("@/modules/assets/AssetTemplates"));
 const Assets = lazy(() => import("@/modules/assets/Assets"));
 const Brokers = lazy(() => import("@/modules/brokers/Brokers"));
 const DashboardTemplates = lazy(() => import("@/modules/visualization/DashboardTemplates"));
+const DataCollectorPage = lazy(() => import("@/modules/integrations/DataCollectorPanel").then((m) => ({ default: m.DataCollectorPage })));
 const DataExplorerHome = lazy(() => import("@/modules/visualization/DataExplorerHome"));
 const DataManagement = lazy(() => import("@/modules/data-management/DataManagement"));
 const Destinations = lazy(() => import("@/modules/integrations/DestinationsHub"));
+const FlowBuilderPage = lazy(() => import("@/modules/integrations/DataCollectorPanel").then((m) => ({ default: m.FlowBuilderPage })));
 const HierarchyGenerator = lazy(() => import("@/modules/assets/HierarchyGenerator"));
 const IngestSimulator = lazy(() => import("@/modules/alarms/IngestSimulator"));
 const IntegrationGuide = lazy(() => import("@/modules/integrations/GuideHub"));
@@ -142,6 +144,8 @@ const ROUTES: {
   { path: "/brokers",              component: Brokers,              module: "brokers" },
   { path: "/destinations",         component: Destinations,         module: "brokers" },
   { path: "/integrations",         component: IntegrationHub,       module: "brokers" },
+  { path: "/data-collector",       component: DataCollectorPage,    module: "brokers", feature: "dataCollector" },
+  { path: "/flow-builder",         component: FlowBuilderPage,      module: "brokers", feature: "flowBuilder" },
   { path: "/integration-guide",    component: IntegrationGuide },
   { path: "/simulator",            component: IngestSimulator,      module: "brokers", feature: "payloadSimulator" },
   { path: "/api-clients",          component: ApiClients,           module: "api_clients" },

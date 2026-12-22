@@ -189,6 +189,7 @@ const ROUTE_RULES: Rule[] = [
   { path: "/integration/deliveries",                 methods: READ,     module: "brokers" },
   { path: "/integration/deliveries/:id/resend",      methods: ["POST"], permission: "manage_destinations", module: "brokers", level: "write" },
   { path: "/integration/connectors",                 methods: READ,     module: "brokers" },
+  { path: "/integration/connectors/probe",           methods: ["POST"], permission: "manage_brokers", module: "brokers", level: "write" },
   { path: "/integration/connectors",                 methods: ["POST"], permission: "manage_brokers", module: "brokers", level: "write" },
   { path: "/integration/connectors/:id",             methods: ["PUT"],  permission: "manage_brokers", module: "brokers", level: "write" },
   { path: "/integration/connectors/:id",             methods: ["DELETE"], permission: "manage_brokers", module: "brokers", level: "delete" },
@@ -269,6 +270,23 @@ const ROUTE_RULES: Rule[] = [
   { path: "/security/:resource",          methods: "*", permission: "manage_security", module: "security" },
   { path: "/security/:resource/:id",      methods: "*", permission: "manage_security", module: "security" },
   { path: "/security/:resource/:id/:sub", methods: "*", permission: "manage_security", module: "security" },
+
+  // ── Operations (Shift Notes, Notification Groups, Work Orders, Schedules, Baseline) ──
+  { path: "/shift-notes",             methods: READ,       anyModule: ["visualization", "assets"], level: "read" },
+  { path: "/shift-notes",             methods: ["POST"],   anyModule: ["visualization", "assets"], level: "write" },
+  { path: "/shift-notes/:id",         methods: ["DELETE"], anyModule: ["visualization", "assets"], level: "delete" },
+  { path: "/notification-groups",     methods: READ,       module: "alarms", level: "read" },
+  { path: "/notification-groups",     methods: ["POST"],   permission: "manage_alarms", module: "alarms", level: "write" },
+  { path: "/notification-groups/:id", methods: WRITE,      permission: "manage_alarms", module: "alarms", level: "write" },
+  { path: "/notification-groups/:id", methods: ["DELETE"], permission: "manage_alarms", module: "alarms", level: "delete" },
+  { path: "/work-orders",             methods: READ,       anyModule: ["alarms", "assets"], level: "read" },
+  { path: "/work-orders",             methods: ["POST"],   anyModule: ["alarms", "assets"], level: "write" },
+  { path: "/work-orders/:id",         methods: WRITE,      anyModule: ["alarms", "assets"], level: "write" },
+  { path: "/work-orders/:id",         methods: ["DELETE"], permission: "manage_assets", anyModule: ["alarms", "assets"], level: "delete" },
+  { path: "/report-schedules",        methods: READ,       module: "reports", level: "read" },
+  { path: "/report-schedules",        methods: ["POST"],   module: "reports", level: "write" },
+  { path: "/report-schedules/:id",    methods: ["DELETE"], module: "reports", level: "delete" },
+  { path: "/assets/:assetId/baseline", methods: READ,      module: "assets", level: "read" },
 
   // ── Reports, analytics, activity log, system ───────────────────────────────
   { path: "/activity-log",         methods: READ,      module: "activity_log" },

@@ -26,6 +26,7 @@ import authRouter from "./modules/auth/auth.routes";
 import securityRouter from "./modules/auth/security.routes";
 import integrationRouter from "./modules/integration/integration.routes";
 import v1Router from "./modules/integration/v1.routes";
+import operationsRouter from "./modules/operations/operations.routes";
 import { sandboxIngest } from "./modules/integration/sandbox";
 
 const router: IRouter = Router();
@@ -60,5 +61,6 @@ router.use(aiRouter);
 // Integration Hub: management API for the new screens, and the third-party v1 API.
 router.use(integrationRouter);
 router.use(v1Router);
+router.use(operationsRouter);
 
 export default router;

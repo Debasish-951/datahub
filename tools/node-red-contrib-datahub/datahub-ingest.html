@@ -1,0 +1,71 @@
+<script type="text/javascript">
+  RED.nodes.registerType("datahub-ingest", {
+    category: "DataHub",
+    color: "#2563EB",
+    defaults: {
+      name: { value: "" },
+      ingestUrl: { value: "", required: true },
+      deviceId: { value: "" },
+      batchSize: { value: 25, validate: RED.validators.number() },
+      maxBuffer: { value: 5000, validate: RED.validators.number() },
+      flushSec: { value: 5, validate: RED.validators.number() },
+      spoolFile: { value: "" }
+    },
+    credentials: {
+      apiKey: { type: "password" }
+    },
+    inputs: 1,
+    outputs: 1,
+    icon: "bridge.svg",
+    label: function () {
+      return this.name || (this.deviceId ? `DataHub: ${this.deviceId}` : "DataHub Ingest");
+    },
+    paletteLabel: "DataHub Ingest"
+  });
+</script>
+
+<script type="text/html" data-template-name="datahub-ingest">
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name" placeholder="Pump Ingest">
+  </div>
+  <div class="form-row">
+    <label for="node-input-ingestUrl"><i class="fa fa-globe"></i> Ingest URL</label>
+    <input type="text" id="node-input-ingestUrl" placeholder="http://localhost:5173/api/ingest/e/&lt;token&gt;/payload">
+  </div>
+  <div class="form-row">
+    <label for="node-input-deviceId"><i class="fa fa-microchip"></i> Device ID</label>
+    <input type="text" id="node-input-deviceId" placeholder="pump (optional if set in msg.payload)">
+  </div>
+  <div class="form-row">
+    <label for="node-input-apiKey"><i class="fa fa-key"></i> API Key</label>
+    <input type="password" id="node-input-apiKey" placeholder="Optional (not needed for /e/&lt;token&gt; URLs)">
+  </div>
+  <div class="form-row">
+    <label for="node-input-batchSize"><i class="fa fa-cubes"></i> Batch Size</label>
+    <input type="number" id="node-input-batchSize" min="1" max="200">
+  </div>
+  <div class="form-row">
+    <label for="node-input-maxBuffer"><i class="fa fa-database"></i> Max Buffer</label>
+    <input type="number" id="node-input-maxBuffer" min="10" max="100000">
+  </div>
+  <div class="form-row">
+    <label for="node-input-flushSec"><i class="fa fa-clock-o"></i> Flush (sec)</label>
+    <input type="number" id="node-input-flushSec" min="1" max="300">
+  </div>
+  <div class="form-row">
+    <label for="node-input-spoolFile"><i class="fa fa-file"></i> Spool File</label>
+    <input type="text" id="node-input-spoolFile" placeholder="Leave blank for default temp file">
+  </div>
+</script>
+
+<script type="text/html" data-help-name="datahub-ingest">
+  <p>Reliably ingests normalized JSON payloads into <b>Nexus-IoT / DataHub</b>.</p>
+  <p>Replaces manual Buffer / Set / Get / remove / delay retry chains with automatic:</p>
+  <ul>
+    <li><b>deviceId</b> and <b>timestampUnix</b> stamping</li>
+    <li><b>Disk-backed NDJSON offline buffer</b> (survives restarts)</li>
+    <li><b>Sequential flush with exponential backoff</b> (1s to 60s)</li>
+  </ul>
+  <p>Send a message with <code>msg.topic = "clear-buffer"</code> to clear queued records manually.</p>
+</script>

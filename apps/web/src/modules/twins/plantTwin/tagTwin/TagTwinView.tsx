@@ -24,17 +24,19 @@ import { useCurrentUser } from "@/contexts/UserContext";
 import { useWsEvents } from "@/hooks/useWsEvents";
 import { useMetricChoices } from "@/modules/visualization/dashboards/useWidgetData";
 import { listPlantTwins, getPlantTwin, createPlantTwin, updatePlantTwin, deletePlantTwin, fetchPlantValues, fetchAssetMetrics, type PlantTwinSummary } from "../api";
-import { TAGS, createDemoSim, fmt, matchMetric, type Scenario, type Src } from "./tags";
+import { TAGS, createDemoSim, evalTagStatus, fmt, matchMetric, type Scenario, type Src, type ThresholdOverride } from "./tags";
 import type { Getter } from "./MachineStage";
 
 type Bind = Record<string, { assetId: string; metric: string }>;
-interface TagScene { version: 1; kind: "machine" | "process"; demo: boolean; bind: Bind }
+type Thresholds = Record<string, ThresholdOverride>;
+interface TagScene { version: 1; kind: "machine" | "process"; demo: boolean; bind: Bind; thresholds?: Thresholds }
 const NONE = "__none";
 const SCENARIOS: [Scenario, string][] = [["normal", "Normal running"], ["cavitation", "Cavitation"], ["overheat", "Bearing overheat"], ["trip", "Pump trip"]];
 
-function ReadingRow({ k, assets, b, value, readOnly, onAsset, onMetric }: {
+function ReadingRow({ k, assets, b, value, threshold, readOnly, onAsset, onMetric, onThreshold }: {
   k: string; assets: { id: string; name: string }[]; b?: { assetId: string; metric: string }; value: { v: number | null; src: Src; status: string };
-  readOnly: boolean; onAsset: (a: string | null) => void; onMetric: (m: string) => void;
+  threshold?: ThresholdOverride; readOnly: boolean; onAsset: (a: string | null) => void; onMetric: (m: string) => void;
+  onThreshold: (patch: ThresholdOverride) => void;
 }) {
   const metrics = useMetricChoices(b?.assetId);
   const tr = useT();
@@ -67,6 +69,28 @@ function ReadingRow({ k, assets, b, value, readOnly, onAsset, onMetric }: {
           </SelectContent>
         </Select>
       </div>
+      {t.dir && (
+        <div className="grid grid-cols-2 gap-1 text-[10px]">
+          <label className="flex items-center gap-1 text-muted-foreground">
+            <span>{tr("Warn")}</span>
+            <Input
+              type="number" step="any" disabled={readOnly} className="h-6 text-[11px] px-1.5"
+              placeholder={t.warn != null ? String(t.warn) : ""}
+              value={threshold?.warn ?? ""}
+              onChange={(e) => onThreshold({ warn: e.target.value === "" ? undefined : Number(e.target.value) })}
+            />
+          </label>
+          <label className="flex items-center gap-1 text-muted-foreground">
+            <span>{tr("Crit")}</span>
+            <Input
+              type="number" step="any" disabled={readOnly} className="h-6 text-[11px] px-1.5"
+              placeholder={t.crit != null ? String(t.crit) : ""}
+              value={threshold?.crit ?? ""}
+              onChange={(e) => onThreshold({ crit: e.target.value === "" ? undefined : Number(e.target.value) })}
+            />
+          </label>
+        </div>
+      )}
     </div>
   );
 }
@@ -92,6 +116,7 @@ export function TagTwinView({ kind, keys, Stage, demoValve, link }: {
   const [draft, setDraft] = useState(false);
   const current: PlantTwinSummary | null = twins.find((t) => t.id === currentId) ?? null;
   const [bind, setBind] = useState<Bind>({});
+  const [thresholds, setThresholds] = useState<Thresholds>({});
   const [demo, setDemo] = useState(true);
   const readOnly = current ? !current.canEdit : false;
   useTwinLink(link, currentId, (id) => { setDraft(!id); setCurrentId(id); });
@@ -103,12 +128,12 @@ export function TagTwinView({ kind, keys, Stage, demoValve, link }: {
   }, [listQ.isSuccess, twins, currentId, draft]);
   const loading = useRef(false);
   useEffect(() => {
-    if (!currentId) { setBind({}); setDemo(true); return; }
+    if (!currentId) { setBind({}); setThresholds({}); setDemo(true); return; }
     let cancelled = false; loading.current = true;
     getPlantTwin(currentId).then((t) => {
       if (cancelled) return;
       const s = t.scene as Partial<TagScene>;
-      setBind((s.bind as Bind) ?? {}); setDemo(s.demo !== false);
+      setBind((s.bind as Bind) ?? {}); setThresholds(s.thresholds ?? {}); setDemo(s.demo !== false);
     }).catch((err) => toast({ title: t("Could not open this twin"), description: err?.message ?? String(err), variant: "destructive" }))
       .finally(() => { setTimeout(() => { loading.current = false; }, 0); });
     return () => { cancelled = true; };
@@ -117,7 +142,7 @@ export function TagTwinView({ kind, keys, Stage, demoValve, link }: {
   // ── autosave ──────────────────────────────────────────────────────────────
   const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   const [saveErr, setSaveErr] = useState("");
-  const scene = useCallback((): TagScene => ({ version: 1, kind, demo, bind }), [kind, demo, bind]);
+  const scene = useCallback((): TagScene => ({ version: 1, kind, demo, bind, thresholds }), [kind, demo, bind, thresholds]);
   const first = useRef(true);
   const pending = useRef<{ id: string; body: any } | null>(null);
   useEffect(() => {
@@ -127,7 +152,7 @@ export function TagTwinView({ kind, keys, Stage, demoValve, link }: {
     setSaveState("dirty");
     pending.current = { id: current.id, body: scene() };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bind, demo]);
+  }, [bind, thresholds, demo]);
   // Unsaved changes are still written when another twin opens or the view closes.
   useEffect(() => () => {
     const p = pending.current; if (!p) return; pending.current = null;
@@ -159,16 +184,16 @@ export function TagTwinView({ kind, keys, Stage, demoValve, link }: {
   useEffect(() => { sim.scenario = scenario; sim.valve = valve; }, [scenario, valve, sim]);
   useEffect(() => { let raf = 0, last = performance.now(); const f = (now: number) => { raf = requestAnimationFrame(f); sim.step(Math.min(0.05, (now - last) / 1000)); last = now; }; raf = requestAnimationFrame(f); return () => cancelAnimationFrame(raf); }, [sim]);
 
-  const stateRef = useRef({ bind, demo }); stateRef.current = { bind, demo };
+  const stateRef = useRef({ bind, thresholds, demo }); stateRef.current = { bind, thresholds, demo };
   const get: Getter = useCallback((k: string) => {
-    const { bind: bd, demo: dm } = stateRef.current;
+    const { bind: bd, thresholds: th, demo: dm } = stateRef.current;
     const b = bd[k];
     if (b?.assetId && b.metric) {
       const v = valuesRef.current.get(b.assetId + "\u0000" + b.metric);
-      if (v != null) return { v, src: "live", status: TAGS[k] ? TAGS[k].status(v) : "ok" };
+      if (v != null) return { v, src: "live", status: evalTagStatus(k, v, th[k]) };
       return { v: null, src: "none", status: "nolink" };
     }
-    if (dm) { const v = sim.S[k]; return { v, src: "demo", status: TAGS[k] ? TAGS[k].status(v) : "ok" }; }
+    if (dm) { const v = sim.S[k]; return { v, src: "demo", status: evalTagStatus(k, v, th[k]) }; }
     return { v: null, src: "none", status: "nolink" };
   }, [sim]);
   const [, setTick] = useState(0);
@@ -279,7 +304,7 @@ export function TagTwinView({ kind, keys, Stage, demoValve, link }: {
           )}
         </div>
         <div className="w-80 shrink-0 border-l border-border overflow-y-auto p-3 space-y-5">
-          {demo && (
+          {demo && unlinked > 0 && (
             <div className="space-y-2">
               <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("Demo scenario")}</h3>
               <div className="grid grid-cols-2 gap-1.5">
@@ -293,6 +318,11 @@ export function TagTwinView({ kind, keys, Stage, demoValve, link }: {
               )}
               <p className="text-xs text-muted-foreground">{t("Affects demo values only. Linked readings always show plant data.")}</p>
             </div>
+          )}
+          {unlinked === 0 && (
+            <p className="text-xs rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2.5 py-2">
+              {t("All readings are live. Edit Warn / Crit limits below to customize alerts per asset.")}
+            </p>
           )}
           <div className="space-y-2">
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("Link all readings to one asset")}</h3>
@@ -309,8 +339,10 @@ export function TagTwinView({ kind, keys, Stage, demoValve, link }: {
           <div>
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("Readings")}</h3>
             {keys.map((k) => (
-              <ReadingRow key={k} k={k} assets={assets} b={bind[k]} value={get(k)} readOnly={readOnly}
-                onAsset={(a) => void linkAsset(k, a)} onMetric={(m) => setBind((b) => ({ ...b, [k]: { assetId: b[k]?.assetId ?? "", metric: m } }))} />
+              <ReadingRow key={k} k={k} assets={assets} b={bind[k]} value={get(k)} threshold={thresholds[k]} readOnly={readOnly}
+                onAsset={(a) => void linkAsset(k, a)}
+                onMetric={(m) => setBind((b) => ({ ...b, [k]: { assetId: b[k]?.assetId ?? "", metric: m } }))}
+                onThreshold={(patch) => setThresholds((th) => ({ ...th, [k]: { ...th[k], ...patch } }))} />
             ))}
           </div>
         </div>

@@ -6,7 +6,7 @@ import {
   AlarmClock, BookOpen, Settings2, Router, Plug,
   Shield, Users, KeyRound, Activity, Menu, X,
   Wifi, Zap, Send, Database, PieChart, ClipboardList, BrainCircuit,
-  MessageSquare, AlertTriangle, Lightbulb, Radio, LayoutTemplate,
+  MessageSquare, AlertTriangle, Lightbulb, Radio, LayoutTemplate, Workflow,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -149,6 +149,8 @@ const navItems: NavItem[] = [
       // repeating its own parent's label reads as a broken menu. "Connections"
       // is what the page actually is: every live inbound and outbound link.
       { label: "Connections",       href: "/integrations",      icon: Plug,     module: "brokers" },
+      { label: "Data Collector",    href: "/data-collector",    icon: Activity, module: "brokers", feature: "dataCollector" },
+      { label: "Flow Builder",      href: "/flow-builder",      icon: Workflow, module: "brokers", feature: "flowBuilder" },
       { label: "Integration Guide", href: "/integration-guide", icon: Zap },
     ],
   },

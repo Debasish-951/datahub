@@ -45,6 +45,8 @@ const SLUGS: Record<string, string> = {
   "/brokers":             "n8w3r6fk",
   "/destinations":        "j2v7y1dp",
   "/integrations":        "w5c9k4tz",
+  "/data-collector":      "d4c9p2mk",
+  "/flow-builder":        "f7b3n6rx",
   "/integration-guide":   "f3m8b2qh",
   "/simulator":           "d6r1x9nv",
   "/api-clients":         "p4z7t3cy",

@@ -1,0 +1,12 @@
+{
+  "name": "node-red-contrib-datahub",
+  "version": "1.0.0",
+  "description": "DataHub / Nexus-IoT ingest node with automatic deviceId tagging, disk-backed offline buffering, and sequential exponential backoff.",
+  "keywords": ["node-red", "iot", "datahub", "nexus-iot", "ingest", "buffer"],
+  "node-red": {
+    "nodes": {
+      "datahub-ingest": "datahub-ingest.js"
+    }
+  },
+  "license": "MIT"
+}

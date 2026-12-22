@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, LayoutDashboard, FolderPlus, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ArrowLeft, LayoutDashboard, FolderPlus, ChevronLeft, ChevronRight, Search, Sparkles } from "lucide-react";
 import type { ImperativePanelHandle } from "react-resizable-panels";
 import { AssetVizPanel } from "@/modules/visualization/dashboards/AssetVizPanel";
 import { AssetTreeProvider, type DashboardActions } from "@/components/asset-tree/AssetTreeContext";
@@ -16,12 +16,12 @@ import { AssetTree } from "@/components/asset-tree/AssetTree";
 import { newId } from "@/modules/visualization/dashboards/useDashboards";
 import { useVizHierarchy, type VizNode } from "@/modules/visualization/dashboards/vizHierarchy";
 import { ShareDashboardDialog } from "@/modules/visualization/dashboards/ShareDashboardDialog";
+import { AutoBuildDialog } from "@/modules/visualization/dashboards/AutoBuildDialog";
 import { useCurrentUser } from "@/contexts/UserContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useVizNodes, useVizNodeActions, VizConflictError } from "@/modules/visualization/dashboards/vizStore";
 import type { Asset } from "@/modules/assets/assetShared";
 import { validateName, LIMITS } from "@/lib/validation";
-import { HistoryButton } from "@/modules/audit/shared";
 
 // Dashboards themselves now live on the server (see features/dashboards/vizStore.ts).
 // What stays here is genuinely local: the copy/paste clipboard, this person's
@@ -136,6 +136,7 @@ export default function Visualization() {
 
   // Create / rename node dialogs
   const [createOpen, setCreateOpen] = useState(false);
+  const [autoBuildOpen, setAutoBuildOpen] = useState(false);
   const [createParent, setCreateParent] = useState<string | null>(null);
   const [createName, setCreateName] = useState("");
   const [createIssue, setCreateIssue] = useState<string | null>(null);
@@ -406,6 +407,11 @@ export default function Visualization() {
       <div className="flex items-center gap-3 px-3 pb-2 text-xs">
         <button onClick={expandAll} className="text-muted-foreground hover:text-foreground">Expand all</button>
         <button onClick={collapseAll} className="text-muted-foreground hover:text-foreground">Collapse all</button>
+        {canModule("visualization", "write") && (
+          <button onClick={() => setAutoBuildOpen(true)} className="ml-auto inline-flex items-center gap-1 text-primary hover:underline font-medium">
+            <Sparkles className="w-3 h-3" /> Auto-Build
+          </button>
+        )}
       </div>
     </div>
   );
@@ -436,10 +442,8 @@ export default function Visualization() {
 
   return (
     <div className="p-3 h-full flex flex-col gap-2">
-      {/* One row for everything: Back, the page title, and the selected dashboard's
-          own toolbar — which AssetVizPanel portals into the slot below rather than
-          spending a second full-width strip on it. */}
-      <div className="flex items-center gap-3 shrink-0 flex-wrap">
+      {/* Single compact row: Back, Visualization, portaled dashboard toolbar, and History. */}
+      <div className="flex items-center gap-2 shrink-0 min-h-[32px] overflow-x-auto">
         {/* Back = one level up within THIS section, not browser history (which
             could be any page the user happened to arrive from): the open
             dashboard's parent, and from the top level, Home. */}
@@ -447,15 +451,14 @@ export default function Visualization() {
           if (!selId) { navigate("/"); return; }
           const parent = (viz.nodes as { id: string; parentId?: string | null }[]).find((n) => n.id === selId)?.parentId ?? null;
           selectNode(parent);
-        }} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground shrink-0">
-          <ArrowLeft className="w-4 h-4" /> Back
+        }} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground shrink-0 whitespace-nowrap">
+          <ArrowLeft className="w-3.5 h-3.5" /> Back
         </button>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <LayoutDashboard className="w-4 h-4 text-primary" />
-          <h1 className="text-base font-bold">Visualization</h1>
+        <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+          <LayoutDashboard className="w-4 h-4 text-primary shrink-0" />
+          <h1 className="text-sm font-bold leading-none">Visualization</h1>
         </div>
-        <div ref={setToolbarSlot} className="flex flex-1 items-center gap-2 min-w-0 flex-wrap" />
-        {selectedNode && <HistoryButton targetId={selectedNode.id} targetName={selectedNode.name} className="h-8 text-xs shrink-0" />}
+        <div ref={setToolbarSlot} className="flex flex-1 items-center gap-1.5 min-w-0 flex-nowrap" />
       </div>
 
       <Card className="flex-1 min-h-0 overflow-hidden shadow-sm">
@@ -610,6 +613,13 @@ export default function Visualization() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AutoBuildDialog
+        open={autoBuildOpen}
+        onClose={() => setAutoBuildOpen(false)}
+        onCreated={(nodeId) => selectNode(nodeId)}
+        parentId={selId}
+      />
 
     </div>
   );

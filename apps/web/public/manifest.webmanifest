@@ -1,0 +1,10 @@
+{
+  "name": "Nexus-IoT / DataHub",
+  "short_name": "DataHub",
+  "description": "Industrial IoT monitoring, Live Twin, and real-time alarm triage.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#2563eb",
+  "icons": []
+}

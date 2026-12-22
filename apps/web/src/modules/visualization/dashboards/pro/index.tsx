@@ -3,8 +3,10 @@
  * editor used by the widget config panel.
  */
 import "./pro.css";
+import { useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { isSafeImageUrl } from "@/lib/validation";
 import { proDef } from "./defs";
 import type { ProProps } from "./common";
 import { LinePro, BarPro, StackAreaPro, DonutPro, Stream, TodayVs, CalHeat, RangeBand, Waterfall, Forecast, ShiftNotes } from "./charts";
@@ -106,6 +108,9 @@ export function ProFields({ type, draft, set }: { type: string; draft: Record<st
         </div>
       )}
       {def.bindHelp && <p className="text-[11px] text-muted-foreground">{def.bindHelp}</p>}
+      {type === "floorplan" && (
+        <FloorPlanPinPlacer draft={draft} set={set} />
+      )}
       {def.fields && def.fields.length > 0 && (
         <>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Settings</p>
@@ -128,6 +133,70 @@ export function ProFields({ type, draft, set }: { type: string; draft: Record<st
           ))}
         </>
       )}
+    </div>
+  );
+}
+
+/** Interactive click-to-place / drag-to-move pin editor for Floor Plan Map. */
+function FloorPlanPinPlacer({ draft, set }: { draft: Record<string, any>; set: (patch: Record<string, any>) => void }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState<number | null>(null);
+  const count = Math.max(1, (Array.isArray(draft.overlays) ? draft.overlays.length : 0) + (draft.tag ? 1 : 0));
+  const rawLines = String(draft.pins ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const coords: [number, number][] = Array.from({ length: count }, (_, i) => {
+    const parts = (rawLines[i] ?? "").split(",").map((s) => Number(s.trim()));
+    if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+      return [Math.max(0, Math.min(100, parts[0])), Math.max(0, Math.min(100, parts[1]))];
+    }
+    return [10 + (i % 5) * 20, 20 + Math.floor(i / 5) * 25];
+  });
+  const writeCoords = (next: [number, number][]) =>
+    set({ pins: next.map(([x, y]) => `${Math.round(x)}, ${Math.round(y)}`).join("\n") });
+  const toPct = (clientX: number, clientY: number): [number, number] | null => {
+    const rect = boxRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return null;
+    return [
+      Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)),
+      Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100)),
+    ];
+  };
+  const url = String(draft.layoutUrl ?? "").trim();
+  const safeUrl = url && isSafeImageUrl(url) ? url : "";
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-[11px]">
+        <Label className="text-xs">Visual Pin Placer</Label>
+        <span className="text-muted-foreground">Drag pins ({coords.length})</span>
+      </div>
+      <div
+        ref={boxRef}
+        className="relative h-32 rounded-md border border-border bg-muted/40 overflow-hidden select-none touch-none"
+        onPointerMove={(e) => {
+          if (dragging == null) return;
+          const pt = toPct(e.clientX, e.clientY);
+          if (!pt) return;
+          const next = [...coords];
+          next[dragging] = pt;
+          writeCoords(next);
+        }}
+        onPointerUp={() => setDragging(null)}
+        onPointerLeave={() => setDragging(null)}
+      >
+        {safeUrl && <img src={safeUrl} alt="" className="absolute inset-0 w-full h-full object-contain pointer-events-none" draggable={false} />}
+        {coords.map(([x, y], i) => (
+          <button
+            key={i}
+            type="button"
+            title={`Pin ${i + 1}: ${Math.round(x)}%, ${Math.round(y)}% (drag to move)`}
+            onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDragging(i); }}
+            style={{ left: `${x}%`, top: `${y}%` }}
+            className="absolute -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold border-2 border-background shadow cursor-grab active:cursor-grabbing flex items-center justify-center"
+          >
+            {i + 1}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

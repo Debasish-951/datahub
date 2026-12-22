@@ -259,7 +259,7 @@ export function aggregate(pts: Point[], mode: string): number | null {
   }
 }
 
-export interface MetricChoice { key: string; label: string }
+export interface MetricChoice { key: string; label: string; isLive?: boolean }
 
 // ── Per-asset metric/attribute metadata, shared across widgets ────────────────
 // Both endpoints below are pure metadata: the same answer for every widget bound
@@ -376,7 +376,7 @@ export function useMetricChoices(assetId?: string): MetricChoice[] {
       }
 
       // Live telemetry keys first — these are exactly what a chart query can ask for.
-      const out: MetricChoice[] = metrics.map((k) => ({ key: k, label: labelFor(k, byTag.get(k)) }));
+      const out: MetricChoice[] = metrics.map((k) => ({ key: k, label: labelFor(k, byTag.get(k)), isLive: true }));
       const seen = new Set(metrics);
 
       for (const a of attrs) {
@@ -392,7 +392,7 @@ export function useMetricChoices(assetId?: string): MetricChoice[] {
         // the first segment off a legitimately dotted tag invented unqueryable
         // choices before), labelled with its Attribute Name.
         seen.add(declared);
-        out.push({ key: declared, label: labelFor(declared, a) });
+        out.push({ key: declared, label: labelFor(declared, a), isLive: false });
       }
       setChoices(out);
     });

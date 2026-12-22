@@ -1,5 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { randomUUID } from "node:crypto";
+import net from "node:net";
 import { and, desc, eq, gte, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import {
   db, apiClientsTable, assetsTable, destinationsTable, destinationDeliveriesTable, integrationEventsTable,
@@ -14,7 +15,7 @@ import { newSigningSecret, verifySignature, signPayload } from "./signing";
 import { revokeAccessTokens, ACCESS_TOKEN_TTL_SEC } from "./client-auth";
 import { encryptSecret } from "../../core/secret-box";
 import { checkOutboundUrl } from "../../core/outbound-url";
-import { CONNECTOR_TYPES, runConnector, runAndRecord, secretContext, assertSelectOnly, parseSqlConnectionHost } from "./connectors.service";
+import { CONNECTOR_TYPES, runConnector, runAndRecord, secretContext, assertSelectOnly, parseSqlConnectionHost, assertConnectorHost } from "./connectors.service";
 import { BACKOFF_SEC } from "./delivery-worker.service";
 
 /**
@@ -528,6 +529,117 @@ router.delete("/integration/connectors/:id", async (req, res): Promise<void> => 
   if (!row) { res.status(404).json({ error: "Not found" }); return; }
   void logActivity("connector.deleted", "connector", id, row.name, row.type, req);
   res.sendStatus(204);
+});
+
+/**
+ * On-demand raw-data validator for Option B (Data Collector).
+ * Performs a single read-only snapshot and closes the socket/pool immediately
+ * so it never interferes with continuous polling by Node-RED or an Edge Agent.
+ */
+router.post("/integration/connectors/probe", async (req, res): Promise<void> => {
+  const started = Date.now();
+  const body = (req.body ?? {}) as Record<string, any>;
+  const type = String(body.type ?? "").toLowerCase();
+  const config = (body.config && typeof body.config === "object") ? body.config : {};
+  const secret = typeof body.secret === "string" && body.secret.trim() ? body.secret.trim() : null;
+
+  if (type === "tcp") {
+    const host = String(config.host ?? "").trim();
+    const port = Number(config.port);
+    if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+      res.status(400).json({ ok: false, error: "Valid host and port (1–65535) are required." });
+      return;
+    }
+    try {
+      await assertConnectorHost(host);
+    } catch (err: any) {
+      res.status(400).json({ ok: false, error: err?.message ?? "Host refused." });
+      return;
+    }
+    const rawText = await new Promise<{ ok: boolean; data?: string; error?: string }>((resolve) => {
+      const sock = net.createConnection({ host, port });
+      const chunks: Buffer[] = [];
+      let total = 0;
+      let done = false;
+      const finish = (out: { ok: boolean; data?: string; error?: string }) => {
+        if (done) return;
+        done = true;
+        sock.destroy();
+        resolve(out);
+      };
+      sock.setTimeout(3000, () => {
+        if (total > 0) finish({ ok: true, data: Buffer.concat(chunks).toString("utf8") });
+        else finish({ ok: true, data: "(TCP port open — no bytes emitted within 3s)" });
+      });
+      sock.on("connect", () => {
+        if (typeof config.send === "string" && config.send.length > 0 && config.send.length <= 512) {
+          sock.write(config.send);
+        }
+      });
+      sock.on("data", (buf) => {
+        const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+        chunks.push(b);
+        total += b.length;
+        if (total >= 4096) finish({ ok: true, data: Buffer.concat(chunks).subarray(0, 4096).toString("utf8") });
+      });
+      sock.on("end", () => finish({ ok: true, data: Buffer.concat(chunks).toString("utf8") }));
+      sock.on("error", (err) => finish({ ok: false, error: err.message }));
+    });
+    res.json({
+      ok: rawText.ok,
+      type: "tcp",
+      latencyMs: Date.now() - started,
+      records: rawText.ok ? 1 : 0,
+      preview: rawText.ok ? [{ deviceId: String(config.deviceId || "tcp-probe"), raw: rawText.data }] : undefined,
+      error: rawText.error,
+      detectedKeys: [],
+    });
+    return;
+  }
+
+  if (!CONNECTOR_TYPES.includes(type as any) || type === "opcua") {
+    res.status(400).json({ ok: false, error: "Probe supports rest, sql, modbus, or tcp. For RS232/485, OPC-UA, MSSQL, or CAN, use the Flow Builder (Node-RED) edge node." });
+    return;
+  }
+
+  if (type === "rest") {
+    const url = String(config.url ?? "");
+    const chk = checkOutboundUrl(url);
+    if (!chk.ok) { res.status(400).json({ ok: false, error: chk.error }); return; }
+  }
+  if (type === "sql") {
+    try {
+      assertSelectOnly(String(config.query ?? ""));
+      if (!secret) throw new Error("Connection string is required.");
+      await assertConnectorHost(parseSqlConnectionHost(secret));
+    } catch (err: any) {
+      res.status(400).json({ ok: false, error: err?.message ?? "Invalid SQL probe settings." });
+      return;
+    }
+  }
+
+  const probeId = randomUUID();
+  const fakeConnector: any = {
+    id: probeId,
+    name: "Data Collector Probe",
+    type,
+    enabled: false,
+    intervalSec: 60,
+    config,
+    secretEnc: secret ? encryptSecret(secret, secretContext(probeId)) : null,
+    watermark: null,
+  };
+  const out = await runConnector(fakeConnector, { dryRun: true });
+  const keySet = new Set<string>();
+  for (const r of out.preview ?? []) {
+    for (const k of Object.keys(r.metrics ?? {})) keySet.add(k);
+  }
+  res.json({
+    ...out,
+    type,
+    latencyMs: Date.now() - started,
+    detectedKeys: [...keySet],
+  });
 });
 
 /** Read once without storing: shows the first readings so mapping can be checked. */
