@@ -1,4 +1,5 @@
-import { pgTable, text, timestamp, uuid, boolean, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, uuid, boolean, jsonb, index, check } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 /** Server-backed shift handover notes & chart annotations. */
 export const shiftNotesTable = pgTable("shift_notes", {
@@ -13,7 +14,7 @@ export const shiftNotesTable = pgTable("shift_notes", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index("shift_notes_asset_ts_idx").on(t.assetId, t.recordedAt),
-  index("shift_notes_project_idx").on(t.projectId),
+  index("shift_notes_project_recorded_idx").on(t.projectId, t.recordedAt),
 ]);
 
 /** Server-backed notification groups for alarm delivery across devices/teams. */
@@ -54,7 +55,10 @@ export const workOrdersTable = pgTable("work_orders", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 }, (t) => [
   index("work_orders_asset_status_idx").on(t.assetId, t.status),
-  index("work_orders_project_idx").on(t.projectId),
+  index("work_orders_project_created_idx").on(t.projectId, t.createdAt),
+  index("work_orders_alarm_idx").on(t.alarmId),
+  check("work_orders_priority_chk", sql`${t.priority} IN ('low', 'medium', 'high', 'critical')`),
+  check("work_orders_status_chk", sql`${t.status} IN ('open', 'in_progress', 'completed', 'cancelled')`),
 ]);
 
 /** Scheduled AI / operational summary reports. */
@@ -70,6 +74,19 @@ export const reportSchedulesTable = pgTable("report_schedules", {
   lastRunAt: timestamp("last_run_at", { withTimezone: true }),
   createdBy: uuid("created_by"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 }, (t) => [
   index("report_schedules_enabled_idx").on(t.enabled),
+  index("report_schedules_project_idx").on(t.projectId),
+  check("report_schedules_cadence_chk", sql`${t.cadence} IN ('daily', 'weekly', 'shift')`),
+  check("report_schedules_time_chk", sql`${t.timeOfDay} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
 ]);
+
+export type ShiftNote = typeof shiftNotesTable.$inferSelect;
+export type NewShiftNote = typeof shiftNotesTable.$inferInsert;
+export type NotificationGroup = typeof notificationGroupsTable.$inferSelect;
+export type NewNotificationGroup = typeof notificationGroupsTable.$inferInsert;
+export type WorkOrder = typeof workOrdersTable.$inferSelect;
+export type NewWorkOrder = typeof workOrdersTable.$inferInsert;
+export type ReportSchedule = typeof reportSchedulesTable.$inferSelect;
+export type NewReportSchedule = typeof reportSchedulesTable.$inferInsert;

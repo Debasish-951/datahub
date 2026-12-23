@@ -45,6 +45,7 @@ export const hi: Record<string, string> = {
   "Asset": "एसेट",
   "Asset Hub": "एसेट हब",
   "Asset Template": "एसेट टेम्पलेट",
+  "Dashboard Templates": "डैशबोर्ड टेम्पलेट",
   "Asset Templates": "एसेट टेम्पलेट",
   "Asset outside this project": "इस प्रोजेक्ट से बाहर का एसेट",
   "Asset twin": "एसेट ट्विन",

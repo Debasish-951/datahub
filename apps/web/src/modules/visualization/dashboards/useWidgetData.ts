@@ -355,7 +355,8 @@ export function useAttributeMeta(assetIds: (string | undefined)[]): Map<string, 
 export function useMetricChoices(assetId?: string): MetricChoice[] {
   const [choices, setChoices] = useState<MetricChoice[]>([]);
   useEffect(() => {
-    if (!assetId) { setChoices([]); return; }
+    setChoices([]);
+    if (!assetId) return;
     let cancelled = false;
     fetchAssetMeta(assetId).then(({ metrics, attrs }) => {
       if (cancelled) return;

@@ -12,7 +12,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useForm } from "react-hook-form";
 import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Trash2, CheckCircle2, XCircle, AlertCircle, Wifi, Copy, Info, History, ChevronDown, KeyRound, FolderOpen, Pencil, RefreshCw } from "lucide-react";
+import { Plus, Trash2, CheckCircle2, XCircle, AlertCircle, Wifi, Copy, Info, History, ChevronDown, KeyRound, FolderOpen, Pencil, RefreshCw, Eye, EyeOff } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/contexts/UserContext";
@@ -21,6 +21,7 @@ import { useWsEvents } from "@/hooks/useWsEvents";
 import BrokerHistoryTimeline from "@/modules/brokers/BrokerHistoryTimeline";
 import { Link } from "wouter";
 import { apiFetch, apiGet } from "@/lib/auth-api";
+import { copyToClipboard } from "@/lib/validation";
 import { HistoryButton } from "@/modules/audit/shared";
 
 const TYPE_LABELS: Record<string, string> = {
@@ -53,20 +54,28 @@ const BASE_URL = window.location.origin;
  */
 function IngestEndpointPanel() {
   const { toast } = useToast();
+  const { canModule } = useCurrentUser();
+  const canReadClients = canModule("api_clients");
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
 
-  const { data: clients, isLoading } = useQuery<any[]>({
+  const { data: clients, isLoading, isError } = useQuery<any[]>({
     queryKey: ["api-clients-endpoints"],
+    enabled: canReadClients,
     queryFn: async () => {
       const res = await apiGet("/api/api-clients");
-      return res.ok ? res.json() : [];
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
     },
     staleTime: 15_000,
   });
 
-  function copy(text: string, what = "Copied", detail?: string) {
-    navigator.clipboard.writeText(text);
-    toast({ title: what, description: detail });
+  async function copy(text: string, what = "Copied", detail?: string) {
+    const ok = await copyToClipboard(text);
+    if (ok) toast({ title: what, description: detail });
+    else toast({ title: "Copy failed", description: "Clipboard permission denied. Use Reveal to copy manually.", variant: "destructive" });
   }
+
+  if (!canReadClients) return null;
 
   // Only clients that can actually post telemetry. An empty (or absent) scope list
   // means "all scopes" in apiKeyAuth, so those qualify too.
@@ -121,6 +130,10 @@ function IngestEndpointPanel() {
         <div className="space-y-2">
           {[0, 1].map((i) => <Skeleton key={i} className="h-16 rounded" />)}
         </div>
+      ) : isError ? (
+        <div className="rounded border border-destructive/40 bg-destructive/5 px-4 py-3 text-xs text-destructive">
+          Could not load HTTP ingest endpoints. Try refreshing the page.
+        </div>
       ) : ingestClients.length === 0 ? (
         <div className="rounded border border-dashed border-blue-300 dark:border-blue-800/50 bg-white/60 dark:bg-slate-900/50 px-4 py-5 text-center">
           <KeyRound className="w-6 h-6 mx-auto mb-2 text-muted-foreground opacity-40" />
@@ -144,6 +157,10 @@ function IngestEndpointPanel() {
             const pasteUrl = hasToken
               ? `${BASE_URL}/api/ingest/e/${c.ingestUrlToken}/payload`
               : `${BASE_URL}/api/ingest/k/${c.clientId}/payload`;
+            const isRevealed = !!revealedIds[c.id];
+            const displayUrl = hasToken && !isRevealed
+              ? `${BASE_URL}/api/ingest/e/••••••••••••/payload`
+              : pasteUrl;
             // The client's own name is shown only when the project alone would be
             // ambiguous — i.e. that project owns more than one endpoint.
             const needsQualifier = !!c.projectName && (projectCounts[c.projectName] ?? 0) > 1;
@@ -188,9 +205,16 @@ function IngestEndpointPanel() {
                     runnable command so there is still one thing to copy that works. */}
                 <div className="px-3 pb-2 space-y-1.5">
                   <div className="flex items-center gap-2">
-                    <code className="text-xs font-mono text-primary flex-1 truncate" title={pasteUrl}>
-                      {pasteUrl}
+                    <code className="text-xs font-mono text-primary flex-1 truncate" title={hasToken && !isRevealed ? "Click Reveal to show token URL" : pasteUrl}>
+                      {displayUrl}
                     </code>
+                    {hasToken && (
+                      <Button size="sm" variant="ghost" className="h-7 w-7 p-0 shrink-0"
+                        title={isRevealed ? "Hide token URL" : "Reveal token URL"}
+                        onClick={() => setRevealedIds((prev) => ({ ...prev, [c.id]: !prev[c.id] }))}>
+                        {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </Button>
+                    )}
                     {/* Only a token URL is copy-and-paste, so only a token URL gets
                         the primary button. The header-authenticated URL is still
                         copyable — it is genuinely useful to someone who does send a
@@ -274,7 +298,7 @@ export default function Brokers() {
   const [savingEdit, setSavingEdit] = useState(false);
   const { canAction } = useCurrentUser();
 
-  const { data: brokers } = useListBrokers();
+  const { data: brokers, isError: brokersError } = useListBrokers();
   const createBroker = useCreateBroker();
   const deleteBroker = useDeleteBroker();
 
@@ -282,8 +306,9 @@ export default function Brokers() {
   const [expandedHistory, setExpandedHistory] = useState<string | null>(null);
 
   const handleBrokerStatus = useCallback((raw: unknown) => {
-    const ev = raw as { brokerId: string; status: string; timestamp: string };
-    setStatusOverrides((prev) => ({ ...prev, [ev.brokerId]: { status: ev.status, timestamp: ev.timestamp } }));
+    const ev = raw as { brokerId?: unknown; status?: unknown; timestamp?: unknown };
+    if (typeof ev?.brokerId !== "string" || typeof ev?.status !== "string" || typeof ev?.timestamp !== "string") return;
+    setStatusOverrides((prev) => ({ ...prev, [ev.brokerId as string]: { status: ev.status as string, timestamp: ev.timestamp as string } }));
   }, []);
 
   useWsEvents({ broker_status: handleBrokerStatus });
@@ -322,7 +347,7 @@ export default function Brokers() {
     const cleanRules = mappingRules.filter((r) => r.from.trim() && r.to.trim());
     const payload = {
       name: data.name,
-      type: data.type,
+      ...(editingId ? {} : { type: data.type }),
       endpoint: data.endpoint || null,
       ...(data.type === "mqtt" && {
         mqttTopic: data.mqttTopic || null,
@@ -429,7 +454,13 @@ export default function Brokers() {
             </tr>
           </thead>
           <tbody>
-            {!brokers ? (
+            {brokersError ? (
+              <tr>
+                <td colSpan={9} className="px-4 py-10 text-center text-sm text-destructive">
+                  Could not load brokers. Check your connection or permissions and try refreshing.
+                </td>
+              </tr>
+            ) : !brokers ? (
               Array.from({ length: 3 }).map((_, i) => (
                 <tr key={i} className="border-b border-border/50">
                   {Array.from({ length: 9 }).map((__, j) => (
@@ -483,9 +514,14 @@ export default function Brokers() {
                       })()}
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {statusOverrides[broker.id]
-                        ? <span className="text-primary/70">{formatDistanceToNow(new Date(statusOverrides[broker.id].timestamp), { addSuffix: true })}</span>
-                        : format(new Date(broker.updatedAt), "yyyy-MM-dd HH:mm:ss.SSS")}
+                      {(() => {
+                        const rawTs = statusOverrides[broker.id]?.timestamp ?? broker.updatedAt;
+                        const dt = rawTs ? new Date(rawTs) : null;
+                        if (!dt || !Number.isFinite(dt.getTime())) return "—";
+                        return statusOverrides[broker.id]
+                          ? <span className="text-primary/70">{formatDistanceToNow(dt, { addSuffix: true })}</span>
+                          : format(dt, "yyyy-MM-dd HH:mm:ss.SSS");
+                      })()}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
@@ -503,23 +539,27 @@ export default function Brokers() {
                           <ChevronDown className={cn("w-3 h-3 transition-transform", isExpanded && "rotate-180")} />
                         </button>
                         <HistoryButton targetId={broker.id} targetName={broker.name} size="icon" variant="ghost" label={false} className="h-6 w-6 text-muted-foreground" />
-                        {canAction("manage_brokers", "brokers") && (
-                          <>
-                            <button
-                              className="text-muted-foreground hover:text-primary transition-colors"
-                              onClick={() => openEdit(broker)}
-                              title="Edit broker & mapping rules"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button className="text-muted-foreground hover:text-destructive transition-colors"
-                              onClick={() => deleteBroker.mutate({ id: broker.id }, {
+                        {canAction("manage_brokers", "brokers", "write") && (
+                          <button
+                            className="text-muted-foreground hover:text-primary transition-colors"
+                            onClick={() => openEdit(broker)}
+                            title="Edit broker & mapping rules"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canAction("manage_brokers", "brokers", "delete") && (
+                          <button className="text-muted-foreground hover:text-destructive transition-colors"
+                            onClick={() => {
+                              if (!window.confirm(`Delete broker "${broker.name}"?`)) return;
+                              deleteBroker.mutate({ id: broker.id }, {
                                 onSuccess: () => { toast({ title: "Broker deleted" }); qc.invalidateQueries({ queryKey: getListBrokersQueryKey() }); },
-                              })}
-                              data-testid={`delete-broker-${broker.id}`}>
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
+                                onError: (err: any) => { toast({ title: "Could not delete broker", description: err?.message ?? String(err), variant: "destructive" }); },
+                              });
+                            }}
+                            data-testid={`delete-broker-${broker.id}`}>
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
                     </td>
@@ -559,7 +599,7 @@ export default function Brokers() {
                 <FormField control={form.control} name="type" render={({ field }) => (
                   <FormItem>
                     <FormLabel>Type</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange}>
+                    <Select value={field.value} onValueChange={field.onChange} disabled={!!editingId}>
                       <FormControl>
                         <SelectTrigger data-testid="broker-type-select"><SelectValue /></SelectTrigger>
                       </FormControl>
@@ -622,7 +662,7 @@ export default function Brokers() {
                     <FormField control={form.control} name="mqttPassword" render={({ field }) => (
                       <FormItem>
                         <FormLabel>Password</FormLabel>
-                        <FormControl><Input type="password" placeholder={editingId ? "Leave blank to keep existing" : ""} {...field} /></FormControl>
+                        <FormControl><Input type="password" autoComplete="new-password" placeholder={editingId ? "Leave blank to keep existing" : ""} {...field} /></FormControl>
                       </FormItem>
                     )} />
                   </TabsContent>

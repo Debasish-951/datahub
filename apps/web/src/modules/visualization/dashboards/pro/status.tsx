@@ -10,6 +10,7 @@ import { apiFetch } from "@/lib/auth-api";
 import { useCurrentUser } from "@/contexts/UserContext";
 import { useOpenAlarms, OPEN_ALARMS_KEY, type OpenAlarm } from "@/hooks/useOpenAlarms";
 import { getFromTo } from "../timeRange";
+import { isSafeImageUrl } from "@/lib/validation";
 import {
   type ProProps, COL, n, clamp, valuesOf, lastOf, fmtNum, nameOf, SampleChip, NeedNote, Empty, useSize, thresholdColor,
 } from "./common";
@@ -230,7 +231,12 @@ export function FloorPlan(p: ProProps) {
   const { assets } = useScope();
   const isSample = !p.bound;
   const warn = n(p.c.warn), crit = n(p.c.critical);
-  const coords = String(p.c.pins ?? "").split("\n").map((l) => l.split(",").map((s) => Number(s.trim()))).map((xy) => (xy.length >= 2 && !isNaN(xy[0]) && !isNaN(xy[1]) ? [clamp(xy[0], 0, 100), clamp(xy[1], 0, 100)] : null));
+  const coords = String(p.c.pins ?? "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+    const raw = l.split(",").map((s) => s.trim());
+    if (raw.length < 2 || raw[0] === "" || raw[1] === "") return null;
+    const x = Number(raw[0]), y = Number(raw[1]);
+    return Number.isFinite(x) && Number.isFinite(y) ? [clamp(x, 0, 100), clamp(y, 0, 100)] : null;
+  });
   const pins = isSample
     ? [[18, 35, "Soft Flow 1", 72], [34, 35, "Soft Flow 2", 75], [50, 35, "Jet Dyer", 96], [74, 30, "Stenter", 64], [74, 70, "Dryer", 0], [24, 74, "Boiler", 81], [48, 74, "Compactor", 70]].map(([x, y, l, v]) => ({ x: Number(x), y: Number(y), label: String(l), v: Number(v) as number | null }))
     : p.keys.map((k, i) => {
@@ -238,7 +244,8 @@ export function FloorPlan(p: ProProps) {
         return { x: xy[0], y: xy[1], label: assets.find((a) => a.id === p.meta[k]?.assetId)?.name ?? nameOf(p, k, i), v: lastOf(p.rows, k) };
       });
   const wv = isSample ? 85 : warn, cv = isSample ? 95 : crit;
-  const url = String(p.c.layoutUrl ?? "").trim();
+  const rawUrl = String(p.c.layoutUrl ?? "").trim();
+  const url = rawUrl && isSafeImageUrl(rawUrl) ? rawUrl : "";
   return (
     <div className="relative h-full w-full overflow-hidden rounded-md" style={{ background: "hsl(var(--muted) / 0.4)" }}>
       <SampleChip show={isSample} />

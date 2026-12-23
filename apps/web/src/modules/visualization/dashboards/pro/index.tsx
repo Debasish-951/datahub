@@ -71,7 +71,7 @@ function isSampleFor(p: ProProps): boolean {
 }
 
 export function ProWidgetView(props: ProProps) {
-  const R = RENDERERS[props.type];
+  const R = Object.prototype.hasOwnProperty.call(RENDERERS, props.type) ? RENDERERS[props.type] : undefined;
   if (!R) return null;
   const sampleMode = isSampleFor(props);
   const need = proDef(props.type)?.need;
@@ -144,9 +144,11 @@ function FloorPlanPinPlacer({ draft, set }: { draft: Record<string, any>; set: (
   const count = Math.max(1, (Array.isArray(draft.overlays) ? draft.overlays.length : 0) + (draft.tag ? 1 : 0));
   const rawLines = String(draft.pins ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
   const coords: [number, number][] = Array.from({ length: count }, (_, i) => {
-    const parts = (rawLines[i] ?? "").split(",").map((s) => Number(s.trim()));
-    if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
-      return [Math.max(0, Math.min(100, parts[0])), Math.max(0, Math.min(100, parts[1]))];
+    const raw = (rawLines[i] ?? "").split(",").map((s) => s.trim());
+    const x = raw[0] !== "" ? Number(raw[0]) : NaN;
+    const y = raw[1] !== "" ? Number(raw[1]) : NaN;
+    if (raw.length >= 2 && Number.isFinite(x) && Number.isFinite(y)) {
+      return [Math.max(0, Math.min(100, x)), Math.max(0, Math.min(100, y))];
     }
     return [10 + (i % 5) * 20, 20 + Math.floor(i / 5) * 25];
   });
@@ -181,6 +183,7 @@ function FloorPlanPinPlacer({ draft, set }: { draft: Record<string, any>; set: (
           writeCoords(next);
         }}
         onPointerUp={() => setDragging(null)}
+        onPointerCancel={() => setDragging(null)}
         onPointerLeave={() => setDragging(null)}
       >
         {safeUrl && <img src={safeUrl} alt="" className="absolute inset-0 w-full h-full object-contain pointer-events-none" draggable={false} />}

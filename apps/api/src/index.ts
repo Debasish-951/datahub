@@ -115,7 +115,7 @@ server.listen(port, host, () => {
   startConnectorScheduler();
   startRequestLogFlush();
   ensureFuturePartitions().catch((e) => logger.warn({ err: e }, "Partition maintenance failed"));
-  setInterval(() => {
+  pruneTimer = setInterval(() => {
     // Telemetry policies, then alarms, history, logs, broker events, auth tokens,
     // old summaries and the pruning history; recorded as one pruning-history row.
     runScheduledRetention()
@@ -139,6 +139,7 @@ server.listen(port, host, () => {
     Promise.all([pruneIntegrationData(), pruneApiLogs(), pruneIdempotencyKeys()])
       .catch((e) => logger.warn({ err: (e as Error).message }, "Integration log pruning error"));
   }, PRUNE_INTERVAL_MS);
+  pruneTimer.unref();
 });
 
 server.on("error", (err) => {
@@ -150,6 +151,7 @@ server.on("error", (err) => {
 // Stop taking new requests, let requests in flight finish (an ingest post is a
 // few queries), stop MQTT and live connections, then close the database pool.
 // A hard exit after 10 seconds keeps a stuck request from blocking a restart.
+let pruneTimer: NodeJS.Timeout | null = null;
 let shuttingDown = false;
 function shutdown(signal: string): void {
   if (shuttingDown) return;
@@ -161,13 +163,17 @@ function shutdown(signal: string): void {
   }, 10_000);
   force.unref();
 
+  if (pruneTimer) { clearInterval(pruneTimer); pruneTimer = null; }
   closeWebSocketServer();
-  void stopMqttSubscribers();
   stopDeliveryWorker();
   stopConnectorScheduler();
-  void flushRequestLog();
+  const drains = Promise.allSettled([
+    Promise.resolve(stopMqttSubscribers()),
+    Promise.resolve(flushRequestLog()),
+  ]);
   server.close(() => {
-    pool.end()
+    void drains
+      .then(() => pool.end())
       .catch((err) => logger.warn({ err }, "Database pool did not close cleanly"))
       .finally(() => {
         logger.info("Shutdown complete");

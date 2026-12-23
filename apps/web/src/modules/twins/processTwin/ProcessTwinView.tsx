@@ -450,7 +450,7 @@ export default function ProcessTwinView({ link }: { link: TwinLink }) {
   const saveText = { saved: t("Saved"), dirty: t("Unsaved changes…"), saving: t("Saving…"), error: t("Not saved: {err}", { err: saveErr }) }[saveState];
   const editing = edit && !readOnly;
   const toolbar = (
-    <div className="flex items-center gap-2 flex-wrap">
+    <div className="flex items-center gap-1.5 flex-nowrap min-w-max w-full">
       {(current || listQ.isLoading) && <span className="text-sm font-semibold truncate max-w-[14rem]">{listQ.isLoading ? t("Loading…") : current?.name}</span>}
       {isDraft && <span className="text-sm text-muted-foreground">{t("New diagram (not saved)")}</span>}
       {!isDraft && canCreate && <Button size="sm" variant="outline" className="border-orange-500 text-orange-600 hover:bg-orange-500/10 hover:text-orange-600 dark:text-orange-400" onClick={() => { setDraft(true); setCurrentId(null); }} title={t("Start a new twin")}><FilePlus className="w-4 h-4 mr-1" /> {t("New")}</Button>}

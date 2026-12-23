@@ -7,7 +7,7 @@
  *  - Server-side Anomaly Baseline (/api/assets/:assetId/baseline)
  */
 import { Router, type IRouter } from "express";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   db,
@@ -20,16 +20,34 @@ import { logActivity } from "../audit/activity-log.routes";
 import { checkOutboundUrl } from "../../core/outbound-url";
 import { assetScope } from "../auth/project-access";
 
-async function allowedRootIds(req: any): Promise<string[] | null> {
-  const scope = await assetScope(req);
-  return scope ? [...scope.roots] : null;
-}
-
 const router: IRouter = Router();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TIME_HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function badId(res: any, label = "Invalid id") {
   res.status(400).json({ error: label });
+}
+
+function canWriteTarget(
+  scope: Awaited<ReturnType<typeof assetScope>>,
+  projectId: string | null | undefined,
+  assetId?: string | null,
+): boolean {
+  if (!scope) return true; // unrestricted user
+  if (!projectId && !assetId) return false;
+  if (projectId && !scope.roots.has(projectId)) return false;
+  if (assetId && !scope.assetIds.has(assetId)) return false;
+  return true;
+}
+
+function canAccessRow(
+  scope: Awaited<ReturnType<typeof assetScope>>,
+  row: { projectId: string | null; assetId?: string | null },
+): boolean {
+  if (!scope) return true;
+  if (row.projectId && scope.roots.has(row.projectId)) return true;
+  if (row.assetId && scope.assetIds.has(row.assetId)) return true;
+  return false;
 }
 
 // ── 1. Shift Notes ────────────────────────────────────────────────────────────
@@ -43,12 +61,17 @@ const ShiftNoteBody = z.object({
 
 router.get("/shift-notes", async (req, res): Promise<void> => {
   const { assetId, limit } = req.query as Record<string, string>;
+  const scope = await assetScope(req);
   const conds = [];
-  if (assetId && UUID_RE.test(assetId)) conds.push(eq(shiftNotesTable.assetId, assetId));
-  const allowed = await allowedRootIds(req);
-  if (allowed !== null) {
-    if (allowed.length === 0) { res.json([]); return; }
-    conds.push(sql`${shiftNotesTable.projectId} = ANY(${allowed}::uuid[])`);
+  if (assetId) {
+    if (!UUID_RE.test(assetId)) { badId(res, "Invalid assetId"); return; }
+    if (scope && !scope.assetIds.has(assetId)) { res.status(403).json({ error: "Asset outside your project scope" }); return; }
+    conds.push(eq(shiftNotesTable.assetId, assetId));
+  }
+  if (scope !== null) {
+    const roots = [...scope.roots];
+    if (roots.length === 0) { res.json([]); return; }
+    conds.push(inArray(shiftNotesTable.projectId, roots));
   }
   const lim = Math.min(200, Math.max(1, Number(limit ?? 100) || 100));
   const rows = await db
@@ -63,6 +86,11 @@ router.get("/shift-notes", async (req, res): Promise<void> => {
 router.post("/shift-notes", async (req, res): Promise<void> => {
   const parsed = ShiftNoteBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid shift note", details: parsed.error.flatten() }); return; }
+  const scope = await assetScope(req);
+  if (!canWriteTarget(scope, parsed.data.projectId, parsed.data.assetId)) {
+    res.status(403).json({ error: "Project or asset is outside your scope" });
+    return;
+  }
   const user = req.principal?.user;
   const [row] = await db.insert(shiftNotesTable).values({
     assetId: parsed.data.assetId ?? null,
@@ -79,9 +107,12 @@ router.post("/shift-notes", async (req, res): Promise<void> => {
 
 router.delete("/shift-notes/:id", async (req, res): Promise<void> => {
   if (!UUID_RE.test(req.params.id)) { badId(res); return; }
-  const [deleted] = await db.delete(shiftNotesTable).where(eq(shiftNotesTable.id, req.params.id)).returning();
-  if (!deleted) { res.status(404).json({ error: "Shift note not found" }); return; }
-  await logActivity("shift_note.delete", "operations", deleted.id, deleted.metric ?? "note", "Deleted shift note", req);
+  const [existing] = await db.select().from(shiftNotesTable).where(eq(shiftNotesTable.id, req.params.id));
+  if (!existing) { res.status(404).json({ error: "Shift note not found" }); return; }
+  const scope = await assetScope(req);
+  if (!canAccessRow(scope, existing)) { res.status(403).json({ error: "Forbidden" }); return; }
+  await db.delete(shiftNotesTable).where(eq(shiftNotesTable.id, req.params.id));
+  await logActivity("shift_note.delete", "operations", existing.id, existing.metric ?? "note", "Deleted shift note", req);
   res.json({ ok: true });
 });
 
@@ -99,16 +130,16 @@ const NotificationGroupBody = z.object({
 });
 
 router.get("/notification-groups", async (req, res): Promise<void> => {
-  const allowed = await allowedRootIds(req);
+  const scope = await assetScope(req);
+  const roots = scope ? [...scope.roots] : null;
+  if (roots !== null && roots.length === 0) { res.json([]); return; }
   const rows = await db
     .select()
     .from(notificationGroupsTable)
     .where(
-      allowed === null
+      roots === null
         ? undefined
-        : allowed.length === 0
-          ? sql`false`
-          : sql`${notificationGroupsTable.projectId} IS NULL OR ${notificationGroupsTable.projectId} = ANY(${allowed}::uuid[])`,
+        : or(isNull(notificationGroupsTable.projectId), inArray(notificationGroupsTable.projectId, roots)),
     )
     .orderBy(desc(notificationGroupsTable.createdAt));
   res.json(rows);
@@ -117,6 +148,11 @@ router.get("/notification-groups", async (req, res): Promise<void> => {
 router.post("/notification-groups", async (req, res): Promise<void> => {
   const parsed = NotificationGroupBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid notification group", details: parsed.error.flatten() }); return; }
+  const scope = await assetScope(req);
+  if (!canWriteTarget(scope, parsed.data.projectId)) {
+    res.status(403).json({ error: "Project is outside your scope" });
+    return;
+  }
   for (const url of [parsed.data.channels.webhookUrl, parsed.data.channels.teamsWebhookUrl]) {
     if (url) {
       const check = checkOutboundUrl(url);
@@ -138,6 +174,14 @@ router.put("/notification-groups/:id", async (req, res): Promise<void> => {
   if (!UUID_RE.test(req.params.id)) { badId(res); return; }
   const parsed = NotificationGroupBody.partial().safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid notification group", details: parsed.error.flatten() }); return; }
+  const [existing] = await db.select().from(notificationGroupsTable).where(eq(notificationGroupsTable.id, req.params.id));
+  if (!existing) { res.status(404).json({ error: "Notification group not found" }); return; }
+  const scope = await assetScope(req);
+  if (!canAccessRow(scope, existing)) { res.status(403).json({ error: "Forbidden" }); return; }
+  if (parsed.data.projectId !== undefined && !canWriteTarget(scope, parsed.data.projectId)) {
+    res.status(403).json({ error: "Cannot reassign notification group outside your project scope" });
+    return;
+  }
   for (const url of [parsed.data.channels?.webhookUrl, parsed.data.channels?.teamsWebhookUrl]) {
     if (url) {
       const check = checkOutboundUrl(url);
@@ -154,16 +198,18 @@ router.put("/notification-groups/:id", async (req, res): Promise<void> => {
     })
     .where(eq(notificationGroupsTable.id, req.params.id))
     .returning();
-  if (!row) { res.status(404).json({ error: "Notification group not found" }); return; }
   await logActivity("notification_group.update", "alarms", row.id, row.name, "Updated notification group", req);
   res.json(row);
 });
 
 router.delete("/notification-groups/:id", async (req, res): Promise<void> => {
   if (!UUID_RE.test(req.params.id)) { badId(res); return; }
-  const [row] = await db.delete(notificationGroupsTable).where(eq(notificationGroupsTable.id, req.params.id)).returning();
-  if (!row) { res.status(404).json({ error: "Notification group not found" }); return; }
-  await logActivity("notification_group.delete", "alarms", row.id, row.name, "Deleted notification group", req);
+  const [existing] = await db.select().from(notificationGroupsTable).where(eq(notificationGroupsTable.id, req.params.id));
+  if (!existing) { res.status(404).json({ error: "Notification group not found" }); return; }
+  const scope = await assetScope(req);
+  if (!canAccessRow(scope, existing)) { res.status(403).json({ error: "Forbidden" }); return; }
+  await db.delete(notificationGroupsTable).where(eq(notificationGroupsTable.id, req.params.id));
+  await logActivity("notification_group.delete", "alarms", existing.id, existing.name, "Deleted notification group", req);
   res.json({ ok: true });
 });
 
@@ -183,15 +229,20 @@ const WorkOrderBody = z.object({
 
 router.get("/work-orders", async (req, res): Promise<void> => {
   const { assetId, status } = req.query as Record<string, string>;
+  const scope = await assetScope(req);
   const conds = [];
-  if (assetId && UUID_RE.test(assetId)) conds.push(eq(workOrdersTable.assetId, assetId));
+  if (assetId) {
+    if (!UUID_RE.test(assetId)) { badId(res, "Invalid assetId"); return; }
+    if (scope && !scope.assetIds.has(assetId)) { res.status(403).json({ error: "Asset outside your project scope" }); return; }
+    conds.push(eq(workOrdersTable.assetId, assetId));
+  }
   if (status && ["open", "in_progress", "completed", "cancelled"].includes(status)) {
     conds.push(eq(workOrdersTable.status, status));
   }
-  const allowed = await allowedRootIds(req);
-  if (allowed !== null) {
-    if (allowed.length === 0) { res.json([]); return; }
-    conds.push(sql`${workOrdersTable.projectId} = ANY(${allowed}::uuid[])`);
+  if (scope !== null) {
+    const roots = [...scope.roots];
+    if (roots.length === 0) { res.json([]); return; }
+    conds.push(inArray(workOrdersTable.projectId, roots));
   }
   const rows = await db
     .select()
@@ -205,6 +256,11 @@ router.get("/work-orders", async (req, res): Promise<void> => {
 router.post("/work-orders", async (req, res): Promise<void> => {
   const parsed = WorkOrderBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid work order", details: parsed.error.flatten() }); return; }
+  const scope = await assetScope(req);
+  if (!canWriteTarget(scope, parsed.data.projectId, parsed.data.assetId)) {
+    res.status(403).json({ error: "Project or asset is outside your scope" });
+    return;
+  }
   const [row] = await db.insert(workOrdersTable).values({
     assetId: parsed.data.assetId,
     projectId: parsed.data.projectId ?? null,
@@ -213,6 +269,7 @@ router.post("/work-orders", async (req, res): Promise<void> => {
     description: parsed.data.description ?? null,
     priority: parsed.data.priority ?? "medium",
     status: parsed.data.status ?? "open",
+    completedAt: parsed.data.status === "completed" ? new Date() : null,
     assignedTo: parsed.data.assignedTo ?? null,
     downtimeReason: parsed.data.downtimeReason ?? null,
     dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : null,
@@ -226,32 +283,38 @@ router.put("/work-orders/:id", async (req, res): Promise<void> => {
   if (!UUID_RE.test(req.params.id)) { badId(res); return; }
   const parsed = WorkOrderBody.partial().safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid work order update", details: parsed.error.flatten() }); return; }
+  const [existing] = await db.select().from(workOrdersTable).where(eq(workOrdersTable.id, req.params.id));
+  if (!existing) { res.status(404).json({ error: "Work order not found" }); return; }
+  const scope = await assetScope(req);
+  if (!canAccessRow(scope, existing)) { res.status(403).json({ error: "Forbidden" }); return; }
+  const nextCompletedAt = parsed.data.status !== undefined
+    ? (parsed.data.status === "completed" ? (existing.completedAt ?? new Date()) : null)
+    : undefined;
   const [row] = await db
     .update(workOrdersTable)
     .set({
       ...(parsed.data.title !== undefined && { title: parsed.data.title }),
       ...(parsed.data.description !== undefined && { description: parsed.data.description }),
       ...(parsed.data.priority !== undefined && { priority: parsed.data.priority }),
-      ...(parsed.data.status !== undefined && {
-        status: parsed.data.status,
-        completedAt: parsed.data.status === "completed" ? new Date() : null,
-      }),
+      ...(parsed.data.status !== undefined && { status: parsed.data.status, completedAt: nextCompletedAt }),
       ...(parsed.data.assignedTo !== undefined && { assignedTo: parsed.data.assignedTo }),
       ...(parsed.data.downtimeReason !== undefined && { downtimeReason: parsed.data.downtimeReason }),
       ...(parsed.data.dueAt !== undefined && { dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : null }),
     })
     .where(eq(workOrdersTable.id, req.params.id))
     .returning();
-  if (!row) { res.status(404).json({ error: "Work order not found" }); return; }
   await logActivity("work_order.update", "operations", row.id, row.title, `Status: ${row.status}`, req);
   res.json(row);
 });
 
 router.delete("/work-orders/:id", async (req, res): Promise<void> => {
   if (!UUID_RE.test(req.params.id)) { badId(res); return; }
-  const [row] = await db.delete(workOrdersTable).where(eq(workOrdersTable.id, req.params.id)).returning();
-  if (!row) { res.status(404).json({ error: "Work order not found" }); return; }
-  await logActivity("work_order.delete", "operations", row.id, row.title, "Deleted work order", req);
+  const [existing] = await db.select().from(workOrdersTable).where(eq(workOrdersTable.id, req.params.id));
+  if (!existing) { res.status(404).json({ error: "Work order not found" }); return; }
+  const scope = await assetScope(req);
+  if (!canAccessRow(scope, existing)) { res.status(403).json({ error: "Forbidden" }); return; }
+  await db.delete(workOrdersTable).where(eq(workOrdersTable.id, req.params.id));
+  await logActivity("work_order.delete", "operations", existing.id, existing.title, "Deleted work order", req);
   res.json({ ok: true });
 });
 
@@ -261,19 +324,31 @@ const ScheduleBody = z.object({
   projectId: z.string().uuid().nullable().optional(),
   assetId: z.string().uuid().nullable().optional(),
   cadence: z.enum(["daily", "weekly", "shift"]).default("daily"),
-  timeOfDay: z.string().regex(/^\d{2}:\d{2}$/).default("08:00"),
+  timeOfDay: z.string().regex(TIME_HHMM_RE, "Use HH:MM (00:00–23:59)").default("08:00"),
   recipients: z.array(z.string().email().max(200)).max(50).default([]),
   enabled: z.boolean().optional(),
 });
 
-router.get("/report-schedules", async (_req, res): Promise<void> => {
-  const rows = await db.select().from(reportSchedulesTable).orderBy(desc(reportSchedulesTable.createdAt));
+router.get("/report-schedules", async (req, res): Promise<void> => {
+  const scope = await assetScope(req);
+  const roots = scope ? [...scope.roots] : null;
+  if (roots !== null && roots.length === 0) { res.json([]); return; }
+  const rows = await db
+    .select()
+    .from(reportSchedulesTable)
+    .where(roots === null ? undefined : inArray(reportSchedulesTable.projectId, roots))
+    .orderBy(desc(reportSchedulesTable.createdAt));
   res.json(rows);
 });
 
 router.post("/report-schedules", async (req, res): Promise<void> => {
   const parsed = ScheduleBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid schedule", details: parsed.error.flatten() }); return; }
+  const scope = await assetScope(req);
+  if (!canWriteTarget(scope, parsed.data.projectId, parsed.data.assetId)) {
+    res.status(403).json({ error: "Project or asset is outside your scope" });
+    return;
+  }
   const [row] = await db.insert(reportSchedulesTable).values({
     ...parsed.data,
     projectId: parsed.data.projectId ?? null,
@@ -287,9 +362,12 @@ router.post("/report-schedules", async (req, res): Promise<void> => {
 
 router.delete("/report-schedules/:id", async (req, res): Promise<void> => {
   if (!UUID_RE.test(req.params.id)) { badId(res); return; }
-  const [row] = await db.delete(reportSchedulesTable).where(eq(reportSchedulesTable.id, req.params.id)).returning();
-  if (!row) { res.status(404).json({ error: "Schedule not found" }); return; }
-  await logActivity("report_schedule.delete", "reports", row.id, row.name, "Deleted report schedule", req);
+  const [existing] = await db.select().from(reportSchedulesTable).where(eq(reportSchedulesTable.id, req.params.id));
+  if (!existing) { res.status(404).json({ error: "Schedule not found" }); return; }
+  const scope = await assetScope(req);
+  if (!canAccessRow(scope, existing)) { res.status(403).json({ error: "Forbidden" }); return; }
+  await db.delete(reportSchedulesTable).where(eq(reportSchedulesTable.id, req.params.id));
+  await logActivity("report_schedule.delete", "reports", existing.id, existing.name, "Deleted report schedule", req);
   res.json({ ok: true });
 });
 
@@ -297,34 +375,39 @@ router.delete("/report-schedules/:id", async (req, res): Promise<void> => {
 router.get("/assets/:assetId/baseline", async (req, res): Promise<void> => {
   const { assetId } = req.params;
   if (!UUID_RE.test(assetId)) { badId(res, "Invalid assetId"); return; }
+  const scope = await assetScope(req);
+  if (scope && !scope.assetIds.has(assetId)) { res.status(403).json({ error: "Asset outside your project scope" }); return; }
   const days = Math.min(90, Math.max(1, Number(req.query.days ?? 7) || 7));
   const since = new Date(Date.now() - days * 86_400_000);
-  const result = await db.execute<{
-    metric: string;
-    n: number;
-    mean_val: string | null;
-    stddev_val: string | null;
-    p50: string | null;
-    p95: string | null;
-    min_val: string | null;
-    max_val: string | null;
-  }>(sql`
-    SELECT
-      metric,
-      COUNT(*)::int AS n,
-      AVG((value::text)::numeric) AS mean_val,
-      STDDEV_SAMP((value::text)::numeric) AS stddev_val,
-      PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY (value::text)::numeric) AS p50,
-      PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY (value::text)::numeric) AS p95,
-      MIN((value::text)::numeric) AS min_val,
-      MAX((value::text)::numeric) AS max_val
-    FROM telemetry
-    WHERE asset_id = ${assetId}::uuid
-      AND "timestamp" >= ${since}
-      AND value::text ~ '^-?[0-9]+(\\.[0-9]+)?$'
-    GROUP BY metric
-    ORDER BY metric ASC
-  `);
+  const result = await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL statement_timeout = 8000`);
+    return tx.execute<{
+      metric: string;
+      n: number;
+      mean_val: string | null;
+      stddev_val: string | null;
+      p50: string | null;
+      p95: string | null;
+      min_val: string | null;
+      max_val: string | null;
+    }>(sql`
+      SELECT
+        metric,
+        COUNT(*)::int AS n,
+        AVG((value::text)::numeric) AS mean_val,
+        STDDEV_SAMP((value::text)::numeric) AS stddev_val,
+        PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY (value::text)::numeric) AS p50,
+        PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY (value::text)::numeric) AS p95,
+        MIN((value::text)::numeric) AS min_val,
+        MAX((value::text)::numeric) AS max_val
+      FROM telemetry
+      WHERE asset_id = ${assetId}::uuid
+        AND "timestamp" >= ${since}
+        AND value::text ~ '^-?[0-9]+(\\.[0-9]+)?$'
+      GROUP BY metric
+      ORDER BY metric ASC
+    `);
+  });
   res.json({
     assetId,
     windowDays: days,

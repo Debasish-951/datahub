@@ -197,7 +197,7 @@ function ImageTwins({ modeSwitch, link, onList, embedded }: {
     : { cls: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300", icon: WifiOff, label: wsStatus === "connecting" ? "Connecting" : "Reconnecting" };
 
   const imgToolbar = (
-    <div className="flex items-center gap-2 flex-wrap">
+    <div className="flex items-center gap-1.5 flex-nowrap min-w-max w-full">
           {link ? <><span className="text-sm font-semibold truncate max-w-[14rem]">{twin?.name ?? t("No twin selected")}</span><Button size="sm" variant="outline" className="border-orange-500 text-orange-600 hover:bg-orange-500/10 hover:text-orange-600 dark:text-orange-400" onClick={addTwin} title={t("Start a new 2D twin")}><FilePlus className="w-4 h-4 mr-1" /> {t("New")}</Button></> : <>
           <Select value={currentId ?? ""} onValueChange={(v) => { setCurrentId(v); setSelectedHotspot(null); }}>
             <SelectTrigger className="h-8 w-48 text-sm"><SelectValue placeholder="— select a twin —" /></SelectTrigger>
@@ -672,7 +672,7 @@ function LiveTwinByType() {
   };
 
   return (
-    <div ref={rootRef} className={cn("h-full flex flex-col gap-3 bg-background", kiosk ? "p-2" : "p-6")}>
+    <div ref={rootRef} className={cn("h-full flex flex-col gap-2 bg-background", kiosk ? "p-2" : "p-3")}>
       {kiosk && (
         <div className="shrink-0 flex items-center gap-2 text-xs">
           <span className="font-semibold flex items-center gap-1.5"><Radio className="w-4 h-4 text-primary" /> {t("Live Twin")} · {t(meta.label)}</span>
@@ -685,29 +685,36 @@ function LiveTwinByType() {
           <Button size="sm" variant="outline" className="h-7" onClick={exitKiosk}><Minimize2 className="w-3.5 h-3.5 mr-1" /> {t("Exit kiosk")}</Button>
         </div>
       )}
-      <button onClick={goBack} className={cn("flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground shrink-0 self-start", kiosk && "hidden")}>
-        <ArrowLeft className="w-4 h-4" /> {t("Back")}
-      </button>
-      <div className={cn("shrink-0 flex flex-wrap items-center gap-3", kiosk && "hidden")}>
-        <h1 className="text-xl font-bold flex items-center gap-2"><Radio className="w-5 h-5 text-primary" /> {t("Live Twin")}</h1>
-        {LIVE_TWIN_TYPES.length > 1 ? (
-          <Select value={type} onValueChange={(v) => chooseType(v as LiveTwinType)}>
-            <SelectTrigger className="h-8 w-52 text-sm" aria-label={t("Twin type")}><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {LIVE_TWIN_TYPES.map((ty) => (
-                <SelectItem key={ty} value={ty}>{t(TYPES[ty].label)} <span className="ml-1 text-[11px] font-mono text-muted-foreground">{t(TYPES[ty].hint)}</span></SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : (
-          <span className="text-sm font-semibold text-muted-foreground">{t(meta.label)}</span>
-        )}
-        <div ref={setToolbarEl} className="flex-1 min-w-[20rem]" />
-        <Button size="sm" variant="outline" className="h-8 shrink-0" onClick={enterKiosk} title={t("Full screen for control-room displays")}>
-          <MonitorPlay className="w-4 h-4 mr-1" /> {t("Kiosk")}
-        </Button>
+      <div className={cn("shrink-0 flex flex-col gap-1.5", kiosk && "hidden")}>
+        {/* Row 1: crisp single-line page header */}
+        <div className="flex items-center gap-2.5 min-h-[32px] flex-nowrap">
+          <button onClick={goBack} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground shrink-0 whitespace-nowrap">
+            <ArrowLeft className="w-3.5 h-3.5" /> {t("Back")}
+          </button>
+          <div className="w-px h-4 bg-border shrink-0" />
+          <h1 className="text-sm font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap leading-none">
+            <Radio className="w-4 h-4 text-primary shrink-0" /> {t("Live Twin")}
+          </h1>
+          {LIVE_TWIN_TYPES.length > 1 ? (
+            <Select value={type} onValueChange={(v) => chooseType(v as LiveTwinType)}>
+              <SelectTrigger className="h-8 w-52 text-xs shrink-0" aria-label={t("Twin type")}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {LIVE_TWIN_TYPES.map((ty) => (
+                  <SelectItem key={ty} value={ty}>{t(TYPES[ty].label)} <span className="ml-1 text-[11px] font-mono text-muted-foreground">{t(TYPES[ty].hint)}</span></SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <span className="text-xs font-semibold text-muted-foreground shrink-0 whitespace-nowrap">{t(meta.label)}</span>
+          )}
+          <p className="hidden xl:block text-xs text-muted-foreground truncate min-w-0 flex-1">{t(meta.about)}</p>
+          <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs ml-auto shrink-0 whitespace-nowrap" onClick={enterKiosk} title={t("Full screen for control-room displays")}>
+            <MonitorPlay className="w-3.5 h-3.5 mr-1" /> {t("Kiosk")}
+          </Button>
+        </div>
+        {/* Row 2: full-width single-line toolbar strip for active twin controls */}
+        <div ref={setToolbarEl} className="empty:hidden rounded-lg border border-border/60 bg-card/60 px-2.5 py-1.5 overflow-x-auto" />
       </div>
-      <p className={cn("text-sm text-muted-foreground shrink-0 -mt-1", kiosk && "hidden")}>{t(meta.about)}</p>
       <div className="flex-1 min-h-0 flex gap-3">
         {type !== "map" && !kiosk && <TwinSidebar
           title={t(meta.list)}

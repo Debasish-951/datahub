@@ -45,6 +45,7 @@ export const ja: Record<string, string> = {
   "Asset": "アセット",
   "Asset Hub": "アセットハブ",
   "Asset Template": "アセットテンプレート",
+  "Dashboard Templates": "ダッシュボードテンプレート",
   "Asset Templates": "アセットテンプレート",
   "Asset outside this project": "このプロジェクト外のアセット",
   "Asset twin": "アセットツイン",

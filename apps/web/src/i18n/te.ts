@@ -45,6 +45,7 @@ export const te: Record<string, string> = {
   "Asset": "ఆస్తి",
   "Asset Hub": "ఆస్తి హబ్",
   "Asset Template": "ఆస్తి టెంప్లేట్",
+  "Dashboard Templates": "డాష్‌బోర్డ్ టెంప్లేట్‌లు",
   "Asset Templates": "ఆస్తి టెంప్లేట్‌లు",
   "Asset outside this project": "ఈ ప్రాజెక్ట్ వెలుపలి ఆస్తి",
   "Asset twin": "ఆస్తి ట్విన్",

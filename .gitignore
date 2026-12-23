@@ -67,6 +67,7 @@ energy_buffer.json.tmp
 # Database dumps and backups. They contain personal data and password hashes,
 # and must never be committed. See docs/operations/backup-restore.md.
 *.sql
+!packages/db/migrations/*.sql
 *.dump
 *.dump.gpg
 

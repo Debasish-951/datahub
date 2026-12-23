@@ -44,8 +44,9 @@ export default function BrokerStatusBar() {
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const handleBrokerStatus = useCallback((raw: unknown) => {
-    const ev = raw as BrokerStatus;
-    setOverrides((prev) => ({ ...prev, [ev.brokerId]: ev }));
+    const ev = raw as Partial<BrokerStatus>;
+    if (typeof ev?.brokerId !== "string" || typeof ev?.status !== "string" || typeof ev?.timestamp !== "string") return;
+    setOverrides((prev) => ({ ...prev, [ev.brokerId!]: ev as BrokerStatus }));
   }, []);
 
   useWsEvents({ broker_status: handleBrokerStatus });
@@ -90,22 +91,23 @@ export default function BrokerStatusBar() {
 
   if (!allowed) return null;
   return (
-    <div className="relative" ref={dropdownRef}>
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className={cn(
-          "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-muted transition-colors text-xs font-medium",
-          open && "bg-muted"
-        )}
-        title="Broker connection status"
-      >
-        <span className={cn("w-2 h-2 rounded-full shrink-0", dotColor)} />
-        <span className={summaryColor}>
-          {connected}/{total}
-        </span>
-        <Wifi className="w-3.5 h-3.5 text-muted-foreground" />
-        <ChevronDown className={cn("w-3 h-3 text-muted-foreground transition-transform", open && "rotate-180")} />
-      </button>
+    <div className="flex items-center gap-1.5 shrink-0">
+      <div className="relative" ref={dropdownRef}>
+        <button
+          onClick={() => setOpen((o) => !o)}
+          className={cn(
+            "flex items-center gap-1.5 h-8 px-2.5 rounded-md hover:bg-muted transition-colors text-xs font-medium whitespace-nowrap",
+            open && "bg-muted"
+          )}
+          title="Broker connection status"
+        >
+          <span className={cn("w-2 h-2 rounded-full shrink-0", dotColor)} />
+          <span className={summaryColor}>
+            {connected}/{total}
+          </span>
+          <Wifi className="w-3.5 h-3.5 text-muted-foreground" />
+          <ChevronDown className={cn("w-3 h-3 text-muted-foreground transition-transform", open && "rotate-180")} />
+        </button>
 
       {open && (
         <div className="absolute right-0 top-10 w-72 rounded-xl border border-border bg-popover shadow-xl z-50 overflow-hidden">
@@ -160,6 +162,8 @@ export default function BrokerStatusBar() {
           </div>
         </div>
       )}
+      </div>
+      <div className="w-px h-5 bg-border mx-0.5 shrink-0" />
     </div>
   );
 }

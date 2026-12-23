@@ -127,15 +127,23 @@ export function TagTwinView({ kind, keys, Stage, demoValve, link }: {
     setCurrentId(twins[0]?.id ?? null);
   }, [listQ.isSuccess, twins, currentId, draft]);
   const loading = useRef(false);
+  const currentIdRef = useRef<string | null>(currentId);
+  currentIdRef.current = currentId;
   useEffect(() => {
+    setSaveState("saved");
+    setSaveErr("");
     if (!currentId) { setBind({}); setThresholds({}); setDemo(true); return; }
     let cancelled = false; loading.current = true;
     getPlantTwin(currentId).then((t) => {
       if (cancelled) return;
       const s = t.scene as Partial<TagScene>;
       setBind((s.bind as Bind) ?? {}); setThresholds(s.thresholds ?? {}); setDemo(s.demo !== false);
-    }).catch((err) => toast({ title: t("Could not open this twin"), description: err?.message ?? String(err), variant: "destructive" }))
-      .finally(() => { setTimeout(() => { loading.current = false; }, 0); });
+    }).catch((err) => {
+      if (!cancelled) toast({ title: t("Could not open this twin"), description: err?.message ?? String(err), variant: "destructive" });
+    }).finally(() => {
+      if (cancelled) return;
+      setTimeout(() => { if (!cancelled) loading.current = false; }, 0);
+    });
     return () => { cancelled = true; };
   }, [currentId, toast]);
 
@@ -202,12 +210,25 @@ export function TagTwinView({ kind, keys, Stage, demoValve, link }: {
   // ── linking ───────────────────────────────────────────────────────────────
   async function linkAsset(k: string, assetId: string | null) {
     if (!assetId) { setBind((b) => { const n = { ...b }; delete n[k]; return n; }); return; }
-    const ms = await fetchAssetMetrics(assetId);
-    setBind((b) => ({ ...b, [k]: { assetId, metric: matchMetric(k, ms) } }));
+    const twinId = currentIdRef.current;
+    try {
+      const ms = await fetchAssetMetrics(assetId);
+      if (currentIdRef.current !== twinId) return;
+      setBind((b) => ({ ...b, [k]: { assetId, metric: matchMetric(k, ms) } }));
+    } catch (err: any) {
+      toast({ title: t("Could not load metrics"), description: err?.message ?? String(err), variant: "destructive" });
+    }
   }
   async function linkAll(assetId: string) {
-    const ms = await fetchAssetMetrics(assetId); const used = new Set<string>();
-    setBind(() => { const n: Bind = {}; keys.forEach((k) => { const m = matchMetric(k, ms, used); if (m) used.add(m); n[k] = { assetId, metric: m }; }); return n; });
+    const twinId = currentIdRef.current;
+    try {
+      const ms = await fetchAssetMetrics(assetId);
+      if (currentIdRef.current !== twinId) return;
+      const used = new Set<string>();
+      setBind(() => { const n: Bind = {}; keys.forEach((k) => { const m = matchMetric(k, ms, used); if (m) used.add(m); n[k] = { assetId, metric: m }; }); return n; });
+    } catch (err: any) {
+      toast({ title: t("Could not load metrics"), description: err?.message ?? String(err), variant: "destructive" });
+    }
   }
 
   // ── save / rename / delete ────────────────────────────────────────────────
@@ -254,7 +275,7 @@ export function TagTwinView({ kind, keys, Stage, demoValve, link }: {
     updatePlantTwin(current.id, { scene: scene() as any }).then(() => { setSaveState("saved"); setSaveErr(""); }).catch((err) => { setSaveState("error"); setSaveErr(err?.message ?? String(err)); });
   };
   const toolbar = (
-    <div className="flex items-center gap-2 flex-wrap">
+    <div className="flex items-center gap-1.5 flex-nowrap min-w-max w-full">
       {link
         ? (current || listQ.isLoading) && <span className="text-sm font-semibold truncate max-w-[14rem]">{listQ.isLoading ? t("Loading…") : current?.name}</span>
         : <Select value={currentId ?? ""} onValueChange={(v) => { setDraft(false); setCurrentId(v); }}>

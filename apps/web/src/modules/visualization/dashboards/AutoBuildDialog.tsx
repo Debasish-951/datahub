@@ -11,7 +11,7 @@
  *  - build either a single focused dashboard or a full 3-dashboard suite (Overview,
  *    Diagnostics, Full Telemetry) plus optional draft alarm rules.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useListAssets } from "@workspace/api-client-react";
 import { Sparkles, Check, AlertTriangle, LayoutGrid } from "lucide-react";
@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch } from "@/lib/auth-api";
 import { useProject } from "@/contexts/ProjectContext";
+import { useCurrentUser } from "@/contexts/UserContext";
 import { useProjectScope } from "@/hooks/useProjectScope";
 import { useMetricChoices, type MetricChoice } from "./useWidgetData";
 import { newNodeId } from "./vizStore";
@@ -517,12 +518,13 @@ function buildPlans(
   const alarms = buildAlarms(assetName, sig);
 
   if (mode === "suite") {
+    const trimmed = baseName.slice(0, 100);
     return {
       alarms,
       plans: [
-        buildSinglePlan("overview", `${baseName} — Overview`, assetId, assetName, tags, sig, "ov"),
-        buildSinglePlan("diagnostics", `${baseName} — Diagnostics`, assetId, assetName, tags, sig, "dg"),
-        buildSinglePlan("complete", `${baseName} — Full Telemetry`, assetId, assetName, tags, sig, "ft"),
+        buildSinglePlan("overview", `${trimmed} — Overview`, assetId, assetName, tags, sig, "ov"),
+        buildSinglePlan("diagnostics", `${trimmed} — Diagnostics`, assetId, assetName, tags, sig, "dg"),
+        buildSinglePlan("complete", `${trimmed} — Full Telemetry`, assetId, assetName, tags, sig, "ft"),
       ],
     };
   }
@@ -559,6 +561,8 @@ export function AutoBuildDialog({
   const { toast } = useToast();
   const qc = useQueryClient();
   const { currentProjectId } = useProject();
+  const { canAction } = useCurrentUser();
+  const canCreateAlarms = canAction("manage_alarms", "alarms", "write");
   const { inScope } = useProjectScope();
   const { data: assetsRaw } = useListAssets();
   const assets = useMemo(
@@ -572,19 +576,23 @@ export function AutoBuildDialog({
   const [sampleJson, setSampleJson] = useState("");
   const [alarmChoices, setAlarmChoices] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
 
   const asset = assets.find((a) => a.id === assetId);
   const metricChoices = useMetricChoices(assetId || undefined);
 
   const tagProfile = useMemo(() => {
     let pasted: string[] = [];
+    let jsonError: string | null = null;
     if (sampleJson.trim()) {
-      try { pasted = flattenKeys(JSON.parse(sampleJson)); } catch { /* ignore invalid JSON while typing */ }
+      try { pasted = flattenKeys(JSON.parse(sampleJson)); }
+      catch { jsonError = "Invalid JSON — sample tags are ignored until fixed."; }
     }
-    return filterDataTags(metricChoices, pasted);
+    return { ...filterDataTags(metricChoices, pasted), jsonError };
   }, [metricChoices, sampleJson]);
 
-  const effectiveBaseName = dashName.trim() || `${asset?.name ?? "Asset"} Dashboard`;
+  const effectiveBaseName = (dashName.trim() || `${asset?.name ?? "Asset"} Dashboard`).slice(0, 100);
 
   const blueprint = useMemo(
     () => (assetId && tagProfile.usableTags.length > 0
@@ -596,12 +604,13 @@ export function AutoBuildDialog({
   const totalWidgets = blueprint?.plans.reduce((sum, p) => sum + p.widgets.length, 0) ?? 0;
 
   async function handleBuild() {
-    if (!assetId || !blueprint || totalWidgets === 0) return;
+    if (busy || !assetId || !blueprint || totalWidgets === 0) return;
     setBusy(true);
+    let firstNodeId = "";
+    let builtCount = 0;
+    let createdAlarms = 0;
+    let failedAlarms = 0;
     try {
-      let firstNodeId = "";
-      let builtCount = 0;
-
       for (const plan of blueprint.plans) {
         if (plan.widgets.length === 0) continue;
         const nodeId = newNodeId();
@@ -624,43 +633,52 @@ export function AutoBuildDialog({
         builtCount++;
       }
 
-      let createdAlarms = 0;
-      for (const al of blueprint.alarms) {
-        const checked = alarmChoices[al.key] ?? al.enabled;
-        if (!checked) continue;
-        const aRes = await apiFetch("/api/alarm-rules", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: al.name,
-            assetId,
-            alarmType: "threshold",
-            metric: al.metric,
-            operator: al.operator,
-            threshold: al.threshold,
-            severity: al.severity,
-            enabled: true,
-          }),
-        }).catch(() => null);
-        if (aRes?.ok) createdAlarms++;
+      if (canCreateAlarms) {
+        for (const al of blueprint.alarms) {
+          const checked = alarmChoices[al.key] ?? al.enabled;
+          if (!checked) continue;
+          const aRes = await apiFetch("/api/alarm-rules", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: al.name,
+              assetId,
+              alarmType: "threshold",
+              metric: al.metric,
+              operator: al.operator,
+              threshold: al.threshold,
+              severity: al.severity,
+              enabled: true,
+            }),
+          }).catch(() => null);
+          if (aRes?.ok) createdAlarms++;
+          else failedAlarms++;
+        }
       }
 
-      await qc.invalidateQueries({ queryKey: ["viz-nodes"] });
       toast({
         title: builtCount > 1 ? `Built ${builtCount} dashboards` : "Dashboard built",
-        description: `Created ${builtCount} dashboard(s) with ${totalWidgets} widget(s)${createdAlarms ? ` and ${createdAlarms} alarm rule(s)` : ""}.`,
+        description: `Created ${builtCount} dashboard(s) with ${totalWidgets} widget(s)${createdAlarms ? ` and ${createdAlarms} alarm rule(s)` : ""}${failedAlarms ? ` (${failedAlarms} alarm rule(s) failed)` : ""}.`,
+        ...(failedAlarms ? { variant: "destructive" as const } : {}),
       });
-      if (firstNodeId) onCreated(firstNodeId);
-      onClose();
+      if (openRef.current) {
+        if (firstNodeId) onCreated(firstNodeId);
+        onClose();
+      }
     } catch (err: any) {
-      toast({ title: "Auto-Build failed", description: err?.message ?? String(err), variant: "destructive" });
+      toast({
+        title: builtCount > 0 ? `Partial build (${builtCount} dashboard(s) created)` : "Auto-Build failed",
+        description: err?.message ?? String(err),
+        variant: "destructive",
+      });
     } finally {
+      if (builtCount > 0) await qc.invalidateQueries({ queryKey: ["viz-nodes"] });
       setBusy(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+    <Dialog open={open} onOpenChange={(v) => { if (!v && !busy) onClose(); }}>
       <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Sparkles className="w-4 h-4 text-primary" /> Auto-Build Dashboard &amp; Alarms</DialogTitle>
@@ -677,8 +695,9 @@ export function AutoBuildDialog({
                 value={assetId}
                 onValueChange={(id) => {
                   setAssetId(id);
+                  setAlarmChoices({});
                   const a = assets.find((x) => x.id === id);
-                  if (a) setDashName(`${a.name} Dashboard`);
+                  if (a) setDashName(`${a.name} Dashboard`.slice(0, 100));
                 }}
               >
                 <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Choose an asset…" /></SelectTrigger>
@@ -687,7 +706,7 @@ export function AutoBuildDialog({
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Base Dashboard Name</Label>
-              <Input className="h-8 text-xs" value={dashName} onChange={(e) => setDashName(e.target.value)} placeholder="e.g. Pump Diagnostics" />
+              <Input className="h-8 text-xs" maxLength={100} value={dashName} onChange={(e) => setDashName(e.target.value)} placeholder="e.g. Pump Diagnostics" />
             </div>
           </div>
 
@@ -712,6 +731,9 @@ export function AutoBuildDialog({
               value={sampleJson}
               onChange={(e) => setSampleJson(e.target.value)}
             />
+            {tagProfile.jsonError && (
+              <p className="text-[11px] text-destructive">{tagProfile.jsonError}</p>
+            )}
           </div>
 
           {blueprint && (
@@ -729,8 +751,8 @@ export function AutoBuildDialog({
               </div>
 
               <div className="space-y-2">
-                {blueprint.plans.map((plan) => (
-                  <div key={plan.name} className="space-y-1">
+                {blueprint.plans.map((plan, idx) => (
+                  <div key={`${idx}-${plan.name}`} className="space-y-1">
                     <p className="text-[11px] font-medium text-foreground">{plan.name} <span className="text-muted-foreground">({plan.widgets.length} widgets)</span></p>
                     <div className="flex flex-wrap gap-1.5">
                       {plan.widgets.map((w) => (
@@ -743,7 +765,7 @@ export function AutoBuildDialog({
                 ))}
               </div>
 
-              {blueprint.alarms.length > 0 && (
+              {blueprint.alarms.length > 0 && canCreateAlarms && (
                 <div>
                   <p className="font-semibold mb-1 flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5 text-amber-500" /> Draft Alarm Rules (optional)</p>
                   <div className="space-y-1">
@@ -769,7 +791,7 @@ export function AutoBuildDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button onClick={() => void handleBuild()} disabled={busy || !blueprint || totalWidgets === 0}>
             {busy ? "Building…" : mode === "suite" ? "Build 3 Dashboards & Alarms" : "Build Dashboard & Alarms"}
           </Button>

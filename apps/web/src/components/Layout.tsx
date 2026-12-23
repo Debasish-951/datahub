@@ -1,11 +1,11 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import {
   ChevronDown, ChevronRight, Home, LayoutDashboard,
-  FileText, Image, BarChart2, Blocks, Cpu, Bell,
-  AlarmClock, BookOpen, Settings2, Router, Plug,
-  Shield, Users, KeyRound, Activity, Menu, X,
-  Wifi, Zap, Send, Database, PieChart, ClipboardList, BrainCircuit,
+  FileText, Image, BarChart2, Blocks, Cpu, Bell, BellRing,
+  AlarmClock, BookOpen, Settings2, Router, Plug, Gauge,
+  Shield, Users, KeyRound, Activity, Menu,
+  Wifi, Zap, Send, Database, ClipboardList, BrainCircuit,
   MessageSquare, AlertTriangle, Lightbulb, Radio, LayoutTemplate, Workflow,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -100,9 +100,9 @@ const navItems: NavItem[] = [
     label: "Data Studio",
     icon: BarChart2,
     children: [
-      { label: "Visualization",   href: "/visualization",       icon: LayoutDashboard, module: "visualization" },
-      { label: "Asset Template",  href: "/dashboard-templates", icon: LayoutTemplate,  module: "visualization" },
-      { label: "Live Feed",       href: "/live",                icon: Activity,        module: "live" },
+      { label: "Visualization",       href: "/visualization",       icon: LayoutDashboard, module: "visualization" },
+      { label: "Dashboard Templates", href: "/dashboard-templates", icon: LayoutTemplate,  module: "visualization" },
+      { label: "Live Feed",           href: "/live",                icon: Activity,        module: "live" },
       // The classic report builder is replaced by AI Advisor -> AI Reports; it shows
       // here again only when VITE_CLASSIC_REPORTS=true (the /reports route still works).
       { label: "Reports",         href: "/reports",             icon: ClipboardList,   module: "reports", feature: "classicReports" },
@@ -149,9 +149,9 @@ const navItems: NavItem[] = [
       // repeating its own parent's label reads as a broken menu. "Connections"
       // is what the page actually is: every live inbound and outbound link.
       { label: "Connections",       href: "/integrations",      icon: Plug,     module: "brokers" },
-      { label: "Data Collector",    href: "/data-collector",    icon: Activity, module: "brokers", feature: "dataCollector" },
+      { label: "Data Collector",    href: "/data-collector",    icon: Gauge,    module: "brokers", feature: "dataCollector" },
       { label: "Flow Builder",      href: "/flow-builder",      icon: Workflow, module: "brokers", feature: "flowBuilder" },
-      { label: "Integration Guide", href: "/integration-guide", icon: Zap },
+      { label: "Integration Guide", href: "/integration-guide", icon: BookOpen },
     ],
   },
   {
@@ -160,7 +160,7 @@ const navItems: NavItem[] = [
     children: [
       { label: "User",                href: "/users",               icon: Users,  module: "users" },
       { label: "Security Center",     href: "/security",            icon: Shield, module: "security" },
-      { label: "Notification Groups", href: "/notification-groups", icon: Users,  module: "alarms", feature: "notificationChannels" },
+      { label: "Notification Groups", href: "/notification-groups", icon: BellRing, module: "alarms", feature: "notificationChannels" },
       // Moved here from the former System group (November 2026); its own module since then.
       { label: "Data Management",     href: "/data-management",     icon: Database, module: "data_management", plantWide: true },
     ],
@@ -209,39 +209,50 @@ function NavGroup({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
   // A group without its own page opens an empty main window, so the previous
   // page (often the Home project list) does not stay on screen.
   const sectionHref = `/section/${item.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  const hasActiveChild = !!item.children?.some(
+    (c) => location === c.href || location.startsWith(c.href + "/"),
+  );
   const [open, setOpen] = useState(() => {
     if (!item.children) return false;
     // Also open on this group's own empty window: the sidebar is re-created
     // after that navigation, so the submenu must open from the address alone.
     if (location === sectionHref) return true;
-    return item.children.some((c) => location === c.href || location.startsWith(c.href + "/"));
+    return hasActiveChild;
   });
+
+  // Auto-expand when navigating directly to a child route via an in-page link.
+  useEffect(() => {
+    if (hasActiveChild || location === sectionHref) setOpen(true);
+  }, [hasActiveChild, location, sectionHref]);
 
   const isActive = item.href
     ? location === item.href
-    : location === sectionHref || item.children?.some((c) => location === c.href);
+    : location === sectionHref || hasActiveChild;
 
   if (!item.children) {
     return (
       <Link href={item.href ?? "/"}>
         <div
+          title={collapsed ? t(item.label) : undefined}
           data-testid={`nav-${item.label.toLowerCase().replace(/\s/g, "-")}`}
           className={cn(
-            "flex items-center gap-2.5 px-3 py-2.5 rounded-md text-[15px] cursor-pointer transition-colors",
+            "flex items-center h-9 rounded-md text-[14px] cursor-pointer transition-colors",
+            collapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
             isActive
               ? "bg-sidebar-accent text-sidebar-primary font-medium"
               : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           )}
         >
           <item.icon className="w-[18px] h-[18px] shrink-0" />
-          {!collapsed && <span>{t(item.label)}</span>}
+          {!collapsed && <span className="truncate">{t(item.label)}</span>}
         </div>
       </Link>
     );
   }
 
   const headerClasses = cn(
-    "flex items-center gap-2.5 px-3 py-2.5 rounded-md text-[15px] cursor-pointer transition-colors",
+    "flex items-center h-9 rounded-md text-[14px] cursor-pointer transition-colors",
+    collapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
     isActive
       ? item.href ? "bg-sidebar-accent text-sidebar-primary font-medium" : "text-sidebar-primary font-medium"
       : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -251,19 +262,11 @@ function NavGroup({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
   return (
     <div>
       {item.href ? (
-        // Group with a landing page: the label navigates AND expands.
-        //
-        // It used to only navigate, with the children reachable solely via the
-        // small chevron. Asset Hub was the only group in this shape, so it
-        // was the only one that appeared to "lag": the click kicked off a route
-        // change and page fetch while the submenu stayed shut, which reads as
-        // slowness rather than as "that click did something else". Expanding on
-        // mousedown makes the children appear immediately, before navigation
-        // has even started.
         <div className={cn(headerClasses, "w-full")}>
           <Link
             href={item.href}
-            className="flex items-center gap-2.5 flex-1 min-w-0"
+            title={collapsed ? t(item.label) : undefined}
+            className={cn("flex items-center flex-1 min-w-0", collapsed ? "justify-center" : "gap-2.5")}
             data-testid={testId}
             onMouseDown={() => setOpen(true)}
           >
@@ -271,48 +274,48 @@ function NavGroup({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
             {!collapsed && <span className="flex-1 text-left truncate">{t(item.label)}</span>}
           </Link>
           {!collapsed && (
-            <button onClick={(e) => { e.preventDefault(); setOpen((o) => !o); }} className="shrink-0" aria-label="Toggle section">
-              {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+            <button onClick={(e) => { e.preventDefault(); setOpen((o) => !o); }} className="shrink-0 p-0.5" aria-label="Toggle section">
+              {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
             </button>
           )}
         </div>
       ) : (
         <button
           onClick={() => {
-            // Leaving another page: open the submenu and show the empty window.
-            // Already on this group's empty window: toggle the submenu only.
             if (location !== sectionHref) { setOpen(true); navigate(sectionHref); }
             else setOpen((o) => !o);
           }}
+          title={collapsed ? t(item.label) : undefined}
           data-testid={testId}
           className={cn(headerClasses, "w-full")}
         >
           <item.icon className="w-[18px] h-[18px] shrink-0" />
           {!collapsed && (
             <>
-              <span className="flex-1 text-left">{t(item.label)}</span>
-              {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+              <span className="flex-1 text-left truncate">{t(item.label)}</span>
+              {open ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
             </>
           )}
         </button>
       )}
       {open && !collapsed && (
-        <div className="ml-5 mt-0.5 border-l border-sidebar-border pl-2 space-y-0.5">
+        <div className="ml-4 mt-0.5 border-l border-sidebar-border pl-2 space-y-0.5">
           {item.children.map((child) => {
-            const childActive = location === child.href;
+            const childActive = location === child.href || location.startsWith(child.href + "/");
             return (
               <Link key={child.href} href={child.href}>
                 <div
+                  title={t(child.label)}
                   data-testid={`nav-${child.label.toLowerCase().replace(/\s/g, "-")}`}
                   className={cn(
-                    "flex items-center gap-2 px-2 py-1.5 rounded text-sm cursor-pointer transition-colors",
+                    "flex items-center gap-2 px-2 py-1.5 rounded-md text-[13px] cursor-pointer transition-colors min-w-0",
                     childActive
                       ? "bg-sidebar-accent text-sidebar-primary font-medium"
                       : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                   )}
                 >
                   <child.icon className="w-4 h-4 shrink-0" />
-                  <span>{t(child.label)}</span>
+                  <span className="truncate leading-tight">{t(child.label)}</span>
                 </div>
               </Link>
             );
@@ -343,32 +346,32 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <aside
         className={cn(
           "flex flex-col shrink-0 bg-sidebar border-r border-sidebar-border transition-all duration-200",
-          collapsed ? "w-12" : "w-60 sidebar-iot"
+          collapsed ? "w-14" : "w-60 sidebar-iot"
         )}
       >
-        {/* Logo */}
+        {/* Logo — fixed h-12 so its bottom border aligns pixel-for-pixel with the top header bar */}
         <div className={cn(
-          "flex items-center gap-2 px-3 py-3 border-b border-sidebar-border",
-          collapsed && "justify-center px-0"
+          "h-12 shrink-0 flex items-center gap-2 border-b border-sidebar-border",
+          collapsed ? "justify-center px-0" : "px-3"
         )}>
           {collapsed ? (
-            <span className="relative block w-10 h-[18px] bg-white rounded shadow-sm overflow-hidden">
+            <span className="relative block w-9 h-[18px] bg-white rounded shadow-sm overflow-hidden shrink-0">
               <img src={`${BASE}/web-synergies-logo-sidebar.png`} alt="Web Synergies"
-                className="absolute top-0 left-0 w-10 max-w-none select-none" draggable={false} />
+                className="absolute top-0 left-0 w-9 max-w-none select-none" draggable={false} />
             </span>
           ) : (
             <>
               <span className="inline-flex items-center bg-white rounded-md p-1 shadow-sm shrink-0">
                 <img src={`${BASE}/web-synergies-logo-sidebar.png`} alt="Web Synergies"
-                  className="h-9 w-auto object-contain select-none" draggable={false} />
+                  className="h-6 w-auto object-contain select-none" draggable={false} />
               </span>
-              <span className="text-sm font-semibold leading-tight text-sidebar-accent-foreground">Integrated Suite</span>
+              <span className="text-sm font-semibold leading-none truncate text-sidebar-accent-foreground">Integrated Suite</span>
             </>
           )}
         </div>
 
         {/* Nav */}
-        <ScrollArea type="always" className="sidebar-scroll flex-1 px-2 py-2">
+        <ScrollArea type="auto" className={cn("sidebar-scroll flex-1 py-2", collapsed ? "px-1.5" : "px-2")}>
           <div className="space-y-0.5">
             {nav.map((item) => (
               <NavGroup key={item.label} item={item} collapsed={collapsed} />
@@ -382,23 +385,24 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       {/* Main content column */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top bar */}
-        <header className="h-12 shrink-0 border-b border-border bg-background/95 backdrop-blur-sm flex items-center px-4 gap-2 relative z-20">
+        <header className="h-12 shrink-0 border-b border-border bg-background/95 backdrop-blur-sm flex items-center px-3 gap-1.5 relative z-20 flex-nowrap">
           <button
             onClick={() => setCollapsed((c) => !c)}
             title={collapsed ? t("Expand sidebar") : t("Collapse sidebar")}
             aria-label={collapsed ? t("Expand sidebar") : t("Collapse sidebar")}
-            className="flex items-center justify-center w-8 h-8 rounded-md border !border-primary/40 text-primary hover:bg-muted hover:text-foreground transition-colors"
+            className="flex items-center justify-center w-8 h-8 rounded-md border !border-primary/40 text-primary hover:bg-muted hover:text-foreground transition-colors shrink-0"
           >
             <Menu className="w-4 h-4" />
           </button>
-          <div className="flex-1" />
-          <BrokerStatusBar />
-          <div className="w-px h-5 bg-border" />
-          <LanguageMenu />
-          <AppearanceMenu />
-          <NotificationBell />
-          <div className="w-px h-5 bg-border" />
-          <UserProfileTopMenu />
+          <div className="flex-1 min-w-0" />
+          <div className="flex items-center gap-1.5 shrink-0">
+            <BrokerStatusBar />
+            <LanguageMenu />
+            <AppearanceMenu />
+            <NotificationBell />
+            <div className="w-px h-5 bg-border mx-0.5 shrink-0" />
+            <UserProfileTopMenu />
+          </div>
         </header>
 
         <CriticalAlarmBanner />

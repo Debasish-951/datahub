@@ -331,62 +331,62 @@ export default function PlantTwinView({ variant = "builder", onOpenBuilder, link
   const single = engine && engine.items.length === 1 ? MODELS[engine.items[0].type] : undefined;
   const openSave = () => { setNewName(asset ? (single ? `${t(single.name)} ${twins.length + 1}` : t("Asset twin {n}", { n: twins.length + 1 })) : `${PACKS[engine?.pack ?? "textile"]?.name ?? "Plant"} ${twins.length + 1}`); setNewOpen(true); };
   const toolbar = (
-    <div className="flex items-center gap-2 flex-wrap">
+    <div className="flex items-center gap-1.5 flex-nowrap min-w-max w-full">
       {link
-        ? (current || listQ.isLoading) && <span className="text-sm font-semibold truncate max-w-[14rem]">{listQ.isLoading ? t("Loading…") : current?.name}</span>
+        ? (current || listQ.isLoading) && <span className="text-xs font-semibold truncate max-w-[12rem] shrink-0">{listQ.isLoading ? t("Loading…") : current?.name}</span>
         : <Select value={currentId ?? ""} onValueChange={(v) => void switchTo(v)}>
-        <SelectTrigger className="h-8 w-56 text-sm"><SelectValue placeholder={listQ.isLoading ? "Loading…" : isDraft ? "Draft (not saved)" : "— select a twin —"} /></SelectTrigger>
+        <SelectTrigger className="h-7 w-48 text-xs shrink-0"><SelectValue placeholder={listQ.isLoading ? "Loading…" : isDraft ? "Draft (not saved)" : "— select a twin —"} /></SelectTrigger>
         <SelectContent>{twins.map((t) => <SelectItem key={t.id} value={t.id}>{t.name} <span className="text-muted-foreground">({t.machines})</span></SelectItem>)}</SelectContent>
       </Select>}
-      {floor && onOpenBuilder && <Button size="sm" variant="outline" onClick={onOpenBuilder}><Pencil className="w-4 h-4 mr-1" /> {isDraft ? t("Build your plant") : t("Edit in 3D Builder")}</Button>}
-      {!floor && !isDraft && canCreate && <Button size="sm" variant="outline" className="border-orange-500 text-orange-600 hover:bg-orange-500/10 hover:text-orange-600 dark:text-orange-400" onClick={() => void startDraft()} title={t("Start a new, empty twin")}><FilePlus className="w-4 h-4 mr-1" /> {t("New")}</Button>}
-      {!floor && !readOnly && hasTwin && <Button size="sm" variant={libShown ? "default" : "outline"} onClick={() => (gridLib ? setPalOpen(!palOpen) : setLibOpen(!libOpen))}><Plus className="w-4 h-4 mr-1" /> {t("Add twin")}</Button>}
+      {floor && onOpenBuilder && <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs whitespace-nowrap shrink-0" onClick={onOpenBuilder}><Pencil className="w-3.5 h-3.5 mr-1" /> {isDraft ? t("Build your plant") : t("Edit in 3D Builder")}</Button>}
+      {!floor && !isDraft && canCreate && <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs whitespace-nowrap shrink-0 border-orange-500 text-orange-600 hover:bg-orange-500/10 hover:text-orange-600 dark:text-orange-400" onClick={() => void startDraft()} title={t("Start a new, empty twin")}><FilePlus className="w-3.5 h-3.5 mr-1" /> {t("New")}</Button>}
+      {!floor && !readOnly && hasTwin && <Button size="sm" className="h-7 px-2.5 text-xs whitespace-nowrap shrink-0" variant={libShown ? "default" : "outline"} onClick={() => (gridLib ? setPalOpen(!palOpen) : setLibOpen(!libOpen))}><Plus className="w-3.5 h-3.5 mr-1" /> {t("Add twin")}</Button>}
       {!floor && current?.canEdit && !renaming && (
         <>
-          <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => { setNameDraft(current.name); setRenaming(true); }} aria-label={t("Rename twin")} title={t("Rename")}><Pencil className="w-4 h-4" /></Button>
-          {canDelete && <Button size="icon" variant="ghost" className="h-8 w-8 text-red-500" onClick={() => setConfirmDelete(true)} aria-label={t("Delete twin")} title={t("Delete")}><Trash2 className="w-4 h-4" /></Button>}
+          <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { setNameDraft(current.name); setRenaming(true); }} aria-label={t("Rename twin")} title={t("Rename")}><Pencil className="w-3.5 h-3.5" /></Button>
+          {canDelete && <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0 text-red-500" onClick={() => setConfirmDelete(true)} aria-label={t("Delete twin")} title={t("Delete")}><Trash2 className="w-3.5 h-3.5" /></Button>}
         </>
       )}
       {renaming && (
-        <div className="flex items-center gap-1">
-          <Input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") setRenaming(false); }} className="h-8 w-48" autoFocus aria-label={t("Twin name")} />
-          <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => void rename()} aria-label={t("Save name")}><Check className="w-4 h-4" /></Button>
-          <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setRenaming(false)} aria-label={t("Cancel rename")}><X className="w-4 h-4" /></Button>
+        <div className="flex items-center gap-1 shrink-0">
+          <Input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") setRenaming(false); }} className="h-7 w-40 text-xs" autoFocus aria-label={t("Twin name")} />
+          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => void rename()} aria-label={t("Save name")}><Check className="w-3.5 h-3.5" /></Button>
+          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setRenaming(false)} aria-label={t("Cancel rename")}><X className="w-3.5 h-3.5" /></Button>
         </div>
       )}
       {!floor && hasTwin && engine && (
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground ml-1">
-          <Switch checked={engine.demo} disabled={readOnly} onCheckedChange={(b) => engine.setDemo(b)} className="scale-90" /> {t("Demo values")}
+        <label className="flex items-center gap-1 text-xs text-muted-foreground ml-1 whitespace-nowrap shrink-0 cursor-pointer">
+          <Switch checked={engine.demo} disabled={readOnly} onCheckedChange={(b) => engine.setDemo(b)} className="scale-75 -mx-0.5" /> {t("Demo values")}
         </label>
       )}
-      {!floor && current && (saveState === "error" || saveState === "readonly") && <span className={cn("text-xs", saveState === "error" ? "text-red-500" : "text-muted-foreground")}>{saveText}</span>}
+      {!floor && current && (saveState === "error" || saveState === "readonly") && <span className={cn("text-xs whitespace-nowrap shrink-0", saveState === "error" ? "text-red-500" : "text-muted-foreground")}>{saveText}</span>}
 
-      <div className="ml-auto flex items-center gap-2 flex-wrap">
-        <span className={cn("inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full", wsBadge.cls)}><wsBadge.icon className="w-3 h-3" /> {wsBadge.label}</span>
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground"><Switch checked={autoRefresh} onCheckedChange={setAutoRefresh} className="scale-90" /> {t("Auto")}</label>
+      <div className="ml-auto flex items-center gap-1.5 flex-nowrap shrink-0 pl-2">
+        <span className={cn("inline-flex items-center gap-1 h-7 text-[11px] font-medium px-2 rounded-full whitespace-nowrap shrink-0", wsBadge.cls)}><wsBadge.icon className="w-3 h-3" /> {wsBadge.label}</span>
+        <label className="flex items-center gap-1 text-xs text-muted-foreground whitespace-nowrap shrink-0 cursor-pointer"><Switch checked={autoRefresh} onCheckedChange={setAutoRefresh} className="scale-75 -mx-0.5" /> {t("Auto")}</label>
         <Select value={String(refreshMs)} onValueChange={(v) => setRefreshMs(Number(v))}>
-          <SelectTrigger className="h-8 w-20 text-xs" aria-label={t("Refresh interval")}><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-7 w-[68px] px-2 text-xs shrink-0" aria-label={t("Refresh interval")}><SelectValue /></SelectTrigger>
           <SelectContent>{REFRESH_INTERVALS.map((r) => <SelectItem key={r.ms} value={String(r.ms)}>{r.label}</SelectItem>)}</SelectContent>
         </Select>
         <Select value={labelMode} onValueChange={(v) => setLabelMode(v as LabelMode)}>
-          <SelectTrigger className="h-8 w-36 text-xs" aria-label={t("Labels")}><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-7 w-[124px] px-2 text-xs shrink-0" aria-label={t("Labels")}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="smart">{t("Labels: smart")}</SelectItem>
             <SelectItem value="all">{t("Labels: all")}</SelectItem>
             <SelectItem value="off">{t("Labels: off")}</SelectItem>
           </SelectContent>
         </Select>
-        <Button size="sm" variant="outline" className="h-8" onClick={() => engine?.fitAll()} title={t("Frame everything and return to the starting angle")}><Crosshair className="w-3.5 h-3.5 mr-1" />{t("Fit")}</Button>
-        {hasTwin && <PlaybackButton playback={playback} />}
-        {hasTwin && <Button size="icon" variant="outline" className="h-8 w-8" onClick={snapshot} aria-label={t("Save a PNG picture of the 3D view")} title={t("Save a PNG picture of the 3D view")}><Camera className="w-4 h-4" /></Button>}
-        <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => setFullscreen(!fullscreen)} aria-label={fullscreen ? t("Exit full screen") : t("Full screen")}>
-          {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+        <Button size="sm" variant="outline" className="h-7 px-2 text-xs whitespace-nowrap shrink-0" onClick={() => engine?.fitAll()} title={t("Frame everything and return to the starting angle")}><Crosshair className="w-3.5 h-3.5 mr-1" />{t("Fit")}</Button>
+        {hasTwin && <PlaybackButton playback={playback} className="h-7 px-2 text-xs whitespace-nowrap shrink-0" />}
+        {hasTwin && <Button size="icon" variant="outline" className="h-7 w-7 shrink-0" onClick={snapshot} aria-label={t("Save a PNG picture of the 3D view")} title={t("Save a PNG picture of the 3D view")}><Camera className="w-3.5 h-3.5" /></Button>}
+        <Button size="icon" variant="outline" className="h-7 w-7 shrink-0" onClick={() => setFullscreen(!fullscreen)} aria-label={fullscreen ? t("Exit full screen") : t("Full screen")}>
+          {fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
         </Button>
         {!floor && canCreate && (isDraft || current?.canEdit) && (
           <Button size="sm" onClick={() => { if (isDraft) openSave(); else void doSave(); }} disabled={saveState === "saving"}
-            className={cn("h-8", saveTone(isDraft ? "new" : saveState))}
+            className={cn("h-7 px-2.5 text-xs whitespace-nowrap shrink-0", saveTone(isDraft ? "new" : saveState))}
             title={isDraft ? t("Not saved yet: save this twin") : saveState === "saved" ? t("All changes saved") : saveState === "error" ? t("Not saved: {err}", { err: saveErr }) : saveState === "saving" ? t("Saving…") : t("Unsaved changes: press Save")}>
-            <Save className="w-4 h-4 mr-1" /> {t("Save")}
+            <Save className="w-3.5 h-3.5 mr-1" /> {t("Save")}
           </Button>
         )}
       </div>

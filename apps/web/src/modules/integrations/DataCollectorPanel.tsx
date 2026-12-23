@@ -2,7 +2,7 @@
  * Data Collector (Option B — on-demand raw-data validation) and
  * Flow Builder (Option A — embedded Node-RED canvas or setup guide).
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Activity, Cpu, Database, ExternalLink, Globe, Play, Radio, ShieldCheck, Terminal, Workflow,
 } from "lucide-react";
@@ -53,8 +53,52 @@ export function DataCollectorTab() {
   const [tcpSend, setTcpSend] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ProbeResponse | null>(null);
+  const reqSeqRef = useRef(0);
+
+  function switchType(next: ProbeType) {
+    reqSeqRef.current += 1;
+    setType(next);
+    setResult(null);
+    setBusy(false);
+    if (next !== "sql") setSqlConn("");
+  }
 
   async function runProbe() {
+    if (busy || !canProbe) return;
+    if (type === "modbus" || type === "tcp") {
+      const p = Number(port);
+      if (!host.trim() || !Number.isInteger(p) || p < 1 || p > 65535) {
+        toast({ title: "Invalid target", description: "Enter a valid host and integer port (1–65535).", variant: "destructive" });
+        return;
+      }
+      if (type === "tcp" && tcpSend.length > 512) {
+        toast({ title: "Command too long", description: "TCP send payload must be 512 characters or fewer.", variant: "destructive" });
+        return;
+      }
+      if (type === "modbus") {
+        const u = Number(unitId);
+        const addr = Number(regAddr);
+        if (!Number.isInteger(u) || u < 0 || u > 255 || !Number.isInteger(addr) || addr < 0 || addr > 65535) {
+          toast({ title: "Invalid Modbus parameters", description: "Unit ID must be 0–255 and register address 0–65535.", variant: "destructive" });
+          return;
+        }
+      }
+    } else if (type === "rest") {
+      try {
+        const parsed = new URL(url.trim());
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("scheme");
+      } catch {
+        toast({ title: "Invalid URL", description: "Enter a valid http:// or https:// URL.", variant: "destructive" });
+        return;
+      }
+    } else if (type === "sql") {
+      if (!sqlConn.trim() || !sqlQuery.trim()) {
+        toast({ title: "Missing SQL fields", description: "Enter both a PostgreSQL connection string and a SELECT query.", variant: "destructive" });
+        return;
+      }
+    }
+
+    const seq = ++reqSeqRef.current;
     setBusy(true);
     setResult(null);
     try {
@@ -62,27 +106,29 @@ export function DataCollectorTab() {
         type === "modbus"
           ? {
               host: host.trim(),
-              port: Number(port) || 502,
-              unitId: Number(unitId) || 1,
+              port: Number(port),
+              unitId: Number(unitId),
               deviceId: "probe-device",
-              registers: [{ name: regName.trim() || "reg0", address: Number(regAddr) || 0, function: "holding", type: regType }],
+              registers: [{ name: regName.trim() || "reg0", address: Number(regAddr), function: "holding", type: regType }],
             }
           : type === "sql"
             ? { query: sqlQuery, deviceId: "probe-db" }
             : type === "rest"
               ? { method: "GET", url: url.trim(), authType: "none", deviceId: "probe-rest" }
-              : { host: host.trim(), port: Number(port) || 9000, send: tcpSend };
+              : { host: host.trim(), port: Number(port), send: tcpSend };
 
       const out = await send<ProbeResponse>("POST", "/api/integration/connectors/probe", {
         type,
         config,
         secret: type === "sql" ? sqlConn : undefined,
       });
+      if (seq !== reqSeqRef.current) return;
       setResult(out);
     } catch (err: any) {
+      if (seq !== reqSeqRef.current) return;
       toast({ title: "Probe failed", description: err?.message ?? String(err), variant: "destructive" });
     } finally {
-      setBusy(false);
+      if (seq === reqSeqRef.current) setBusy(false);
     }
   }
 
@@ -103,7 +149,7 @@ export function DataCollectorTab() {
           <button
             key={m.id}
             type="button"
-            onClick={() => { setType(m.id); setResult(null); }}
+            onClick={() => switchType(m.id)}
             className={`text-left rounded-lg border p-3 transition-colors ${type === m.id ? "border-primary bg-primary/10" : "border-border bg-card hover:border-primary/50"}`}
           >
             <div className="flex items-center gap-2 font-medium text-sm">
@@ -150,7 +196,7 @@ export function DataCollectorTab() {
         {type === "tcp" && (
           <div className="space-y-1">
             <Label className="text-xs">Optional Command Bytes to Send (max 512 chars)</Label>
-            <Input className="h-8 text-xs font-mono" value={tcpSend} onChange={(e) => setTcpSend(e.target.value)} placeholder="READ\r\n" />
+            <Input className="h-8 text-xs font-mono" maxLength={512} value={tcpSend} onChange={(e) => setTcpSend(e.target.value)} placeholder="READ\r\n" />
           </div>
         )}
 
@@ -165,7 +211,7 @@ export function DataCollectorTab() {
           <div className="space-y-3">
             <div className="space-y-1">
               <Label className="text-xs">PostgreSQL Connection String (never stored)</Label>
-              <Input className="h-8 text-xs font-mono" type="password" value={sqlConn} onChange={(e) => setSqlConn(e.target.value)} placeholder="postgres://reader:pass@10.0.0.20:5432/plant" />
+              <Input className="h-8 text-xs font-mono" type="password" autoComplete="new-password" value={sqlConn} onChange={(e) => setSqlConn(e.target.value)} placeholder="postgres://reader:pass@10.0.0.20:5432/plant" />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Read-only SELECT Query</Label>
@@ -209,9 +255,22 @@ export function DataCollectorTab() {
   );
 }
 
+function parseSafeFlowBuilderUrl(raw: string): string {
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    if (parsed.username || parsed.password) return "";
+    // Never embed a same-origin URL with allow-scripts + allow-same-origin.
+    if (typeof window !== "undefined" && parsed.origin === window.location.origin) return "";
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
 export function FlowBuilderTab() {
-  const url = FLOW_BUILDER_URL;
-  const safeUrl = url && /^https?:\/\//i.test(url) ? url : "";
+  const safeUrl = parseSafeFlowBuilderUrl(FLOW_BUILDER_URL);
 
   return (
     <div className="space-y-4">
@@ -237,6 +296,7 @@ export function FlowBuilderTab() {
             title="Embedded Node-RED Flow Builder"
             className="w-full h-[72vh] border-0 bg-background"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            referrerPolicy="no-referrer"
           />
         </div>
       ) : (
@@ -249,7 +309,7 @@ export function FlowBuilderTab() {
               Replace all manual <code className="font-mono">Buffer</code>, <code className="font-mono">Set/Get</code>, <code className="font-mono">remove</code>, and <code className="font-mono">delay 1s</code> retry loops in Node-RED with one node that provides automatic <strong>disk-backed buffering</strong>, <strong>sequential exponential backoff</strong>, and <strong>deviceId tagging</strong>:
             </p>
             <pre className="rounded-md bg-muted border border-border p-3 font-mono text-[11px] overflow-x-auto">{`cd ~/.node-red
-npm install /Users/deb/Documents/IoT/Nexus-IoT/tools/node-red-contrib-datahub
+npm install <path-to-nexus-iot>/tools/node-red-contrib-datahub
 # restart Node-RED`}</pre>
             <p className="text-muted-foreground">
               Then drag <strong>DataHub Ingest</strong> from the palette, paste your project&apos;s unified <code className="font-mono">/api/ingest/e/&lt;token&gt;/payload</code> URL, and set <code className="font-mono">deviceId</code> once.
