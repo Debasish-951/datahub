@@ -1,6 +1,4 @@
 import { pgTable, text, timestamp, uuid, integer, boolean, jsonb, index } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
-import { z } from "zod/v4";
 
 /**
  * Per-user access grants that override the role defaults.
@@ -94,8 +92,6 @@ export const usersTable = pgTable("users", {
   index("users_status_idx").on(table.status),
 ]);
 
-export const insertUserSchema = createInsertSchema(usersTable).omit({ id: true, createdAt: true });
-export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof usersTable.$inferSelect;
 
 export const USER_STATUSES = ["invited", "active", "suspended", "inactive"] as const;

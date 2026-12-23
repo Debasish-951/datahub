@@ -260,30 +260,3 @@ export function identityKeysToReset(
   if (userId) keys.push({ dim: "user", key: userId });
   return keys;
 }
-
-// ── Backwards-compatible shim ────────────────────────────────────────────────
-//
-// The original single-dimension helper. Kept so any caller not yet migrated
-// keeps working, but it now routes through the layered limiter and therefore
-// picks up subnet coverage and the standard headers for free.
-export function ipRateLimit(options: {
-  name: string;
-  max: number;
-  windowMs: number;
-  keyFor?: (req: Request) => string | null;
-  eventType?: SecurityEventType;
-}) {
-  return rateLimit({
-    name: options.name,
-    limits: {
-      ip: { max: options.max, windowMs: options.windowMs },
-      subnet: { max: options.max * authConfig.rateLimit.subnetMultiplier, windowMs: options.windowMs },
-    },
-    eventType: options.eventType,
-  });
-}
-
-/** @deprecated use resetLimiter — kept so existing call sites still compile. */
-export function resetRateLimit(name: string, key: string | null): void {
-  if (key) stores.get(`${name}:ip`)?.reset(key);
-}

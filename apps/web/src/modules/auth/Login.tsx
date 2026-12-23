@@ -33,20 +33,28 @@ function LogoMark({ className }: { className?: string }) {
   );
 }
 
-// Real Web Synergies logo on a white chip (the wordmark is dark, so it needs a
-// light ground to read on this dark theme). Falls back to the mark + wordmark
-// if the image file is missing.
+import { BRANDING } from "@/lib/branding";
+
+function splitAppName(name: string): [string, string] {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length <= 1) return [name, ""];
+  return [parts.slice(0, -1).join(" "), ` ${parts[parts.length - 1]}`];
+}
+
+// Brand logo on a white chip (dark wordmarks read cleanly on the dark theme).
+// Falls back to the mark + wordmark if the image file is missing.
 function Brand() {
   const [imgOk, setImgOk] = useState(true);
+  const [lead, tail] = splitAppName(BRANDING.appName);
   if (imgOk) {
     return (
       <div className="flex flex-col gap-3">
         <span className="inline-flex w-fit items-center rounded-xl bg-white px-6 py-4 shadow-lg shadow-black/30">
-          <img src="/web-synergies-logo-login.png" alt="Web Synergies" draggable={false}
+          <img src={BRANDING.logoLoginUrl} alt={BRANDING.companyName} draggable={false}
             className="h-28 w-auto select-none object-contain" onError={() => setImgOk(false)} />
         </span>
         <span className="font-mono text-base font-bold uppercase tracking-[0.22em] text-slate-300">
-          Integrated Suite (IS)
+          {BRANDING.appName}{BRANDING.appShortName ? ` (${BRANDING.appShortName})` : ""}
         </span>
       </div>
     );
@@ -56,10 +64,10 @@ function Brand() {
       <LogoMark className="h-12 w-12 shrink-0" />
       <div className="leading-none">
         <div className="text-2xl font-extrabold tracking-tight text-white">
-          Integrated<span style={{ color: VIOLET }}> Suite</span>
+          {lead}{tail && <span style={{ color: VIOLET }}>{tail}</span>}
         </div>
         <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.28em] text-slate-500">
-          IS · Web Synergies
+          {BRANDING.appShortName} · {BRANDING.companyName}
         </div>
       </div>
     </div>
@@ -355,7 +363,7 @@ export default function Login() {
 
         {/* Footer */}
         <div className="flex flex-col items-center justify-between gap-2 border-t border-white/5 px-6 py-4 text-xs text-slate-500 sm:flex-row">
-          <span>Version 1.0.0 · © 2026 Web Synergies Pvt Ltd</span>
+          <span>Version {BRANDING.appVersion} · © {BRANDING.copyrightYear} {BRANDING.companyLegalName}</span>
           <span className="flex items-center gap-3">
             {/* Plain text until real policy URLs exist; they were dead href="#" links. */}
             <span>Privacy Policy</span>

@@ -1,0 +1,14 @@
+{
+  "appName": "Integrated Suite",
+  "appShortName": "IS",
+  "companyName": "Web Synergies",
+  "companyLegalName": "Web Synergies Pvt Ltd",
+  "copyrightYear": "2026",
+  "appVersion": "1.0.0",
+  "description": "Industrial IoT monitoring, Live Twin, and real-time alarm triage.",
+  "themeColor": "#2563eb",
+  "backgroundColor": "#0b1120",
+  "logoLoginFile": "logo-login.png",
+  "logoSidebarFile": "logo-sidebar.png",
+  "faviconFile": "favicon.svg"
+}

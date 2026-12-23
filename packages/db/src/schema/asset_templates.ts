@@ -1,7 +1,5 @@
 import { pgTable, text, timestamp, integer, uuid, jsonb } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { createInsertSchema } from "drizzle-zod";
-import { z } from "zod/v4";
 
 export interface AttributeDefinition {
   name: string;
@@ -33,6 +31,4 @@ export const assetTemplatesTable = pgTable("asset_templates", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
-export const insertAssetTemplateSchema = createInsertSchema(assetTemplatesTable).omit({ id: true, createdAt: true, updatedAt: true });
-export type InsertAssetTemplate = z.infer<typeof insertAssetTemplateSchema>;
 export type AssetTemplate = typeof assetTemplatesTable.$inferSelect;

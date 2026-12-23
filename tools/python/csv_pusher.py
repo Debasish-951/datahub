@@ -22,7 +22,7 @@ Usage
   python csv_pusher.py --file sensor_data.csv --device-id SENSOR-01   # override id for all rows
   python csv_pusher.py --file sensor_data.csv --loop --interval 10     # re-push on a loop
 
-Endpoint + TLS are configured the same way as energy_simulator.py (env vars).
+Endpoint + TLS are configured via environment variables (see below).
 """
 
 from __future__ import annotations

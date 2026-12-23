@@ -1,7 +1,5 @@
 import { sql } from "drizzle-orm";
 import { pgTable, text, timestamp, uuid, jsonb, uniqueIndex, index } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
-import { z } from "zod/v4";
 
 export const alarmsTable = pgTable("alarms", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -34,8 +32,6 @@ export const alarmsTable = pgTable("alarms", {
   index("alarms_triggered_at_idx").on(table.triggeredAt),
 ]);
 
-export const insertAlarmSchema = createInsertSchema(alarmsTable).omit({ id: true });
-export type InsertAlarm = z.infer<typeof insertAlarmSchema>;
 export type Alarm = typeof alarmsTable.$inferSelect;
 
 export const alarmHistoryTable = pgTable("alarm_history", {
@@ -58,6 +54,4 @@ export const alarmHistoryTable = pgTable("alarm_history", {
   index("alarm_history_asset_triggered_idx").on(table.assetId, table.triggeredAt),
 ]);
 
-export const insertAlarmHistorySchema = createInsertSchema(alarmHistoryTable).omit({ id: true });
-export type InsertAlarmHistory = z.infer<typeof insertAlarmHistorySchema>;
 export type AlarmHistory = typeof alarmHistoryTable.$inferSelect;

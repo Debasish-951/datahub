@@ -1,6 +1,4 @@
 import { pgTable, text, timestamp, uuid, integer, doublePrecision, boolean } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
-import { z } from "zod/v4";
 
 export const alarmRulesTable = pgTable("alarm_rules", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -25,6 +23,4 @@ export const alarmRulesTable = pgTable("alarm_rules", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
-export const insertAlarmRuleSchema = createInsertSchema(alarmRulesTable).omit({ id: true, createdAt: true, updatedAt: true });
-export type InsertAlarmRule = z.infer<typeof insertAlarmRuleSchema>;
 export type AlarmRule = typeof alarmRulesTable.$inferSelect;

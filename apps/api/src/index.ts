@@ -5,7 +5,7 @@ import { logger } from "./core/logger";
 import { startMqttSubscribers, stopMqttSubscribers } from "./modules/brokers/mqtt.service.js";
 import { pool } from "@workspace/db";
 import { initWebSocketServer, closeWebSocketServer } from "./core/ws-broadcast";
-import { runPruning, runOperationalPruning, runScheduledRetention } from "./modules/data-ops/system.routes";
+import { runScheduledRetention } from "./modules/data-ops/system.routes";
 import { startRollupJob } from "./modules/data-ops/rollups.service";
 import { computeStorage } from "./modules/data-ops/system.routes";
 import { startAlertJob } from "./modules/data-ops/system-alerts.service";
@@ -120,8 +120,6 @@ server.listen(port, host, () => {
     // old summaries and the pruning history; recorded as one pruning-history row.
     runScheduledRetention()
       .catch((e) => logger.warn({ err: e }, "Retention run error"));
-    // Previous direct calls, now made inside runScheduledRetention:
-    void runPruning; void runOperationalPruning;
 
     // Sessions that can never authenticate again are kept for 7 days (so recent
     // activity stays reviewable in the Security Center) and then dropped.

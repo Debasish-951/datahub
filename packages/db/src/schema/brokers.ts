@@ -1,6 +1,4 @@
 import { pgTable, text, timestamp, uuid, integer, jsonb } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
-import { z } from "zod/v4";
 
 export interface MappingRule {
   from: string; // incoming field name
@@ -27,6 +25,4 @@ export const brokersTable = pgTable("brokers", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
-export const insertBrokerSchema = createInsertSchema(brokersTable).omit({ id: true, createdAt: true, updatedAt: true });
-export type InsertBroker = z.infer<typeof insertBrokerSchema>;
 export type Broker = typeof brokersTable.$inferSelect;

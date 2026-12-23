@@ -300,7 +300,6 @@ export function SelectionPanel({ scene, sel, assets, rt, limitsOf, readOnly, act
   if (it && isSym(it)) return <SymPanel s={it} assets={assets} rt={rt} limitsOf={limitsOf} readOnly={readOnly} act={act} />;
   if (it && isTag(it)) return <TagPanel tg={it} scene={scene} assets={assets} rt={rt} limitsOf={limitsOf} readOnly={readOnly} act={act} />;
   if (pipe) return <PipePanel p={pipe} assets={assets} rt={rt} limitsOf={limitsOf} readOnly={readOnly} act={act} />;
-  void t;
   return null;
 }
 

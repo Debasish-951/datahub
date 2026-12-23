@@ -19,7 +19,6 @@ import { signPayload, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "./signing";
  * The context is part of the ciphertext's authentication, so a value lifted from
  * one column cannot be pasted into another and still decrypt.
  */
-const SECRET_FIELDS = ["token", "secretKey", "basicPass"] as const;
 const ctx = (field: string) => `destinations.${field}`;
 
 /**

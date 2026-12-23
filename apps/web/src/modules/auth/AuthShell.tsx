@@ -1,4 +1,5 @@
 import { ShieldCheck } from "lucide-react";
+import { BRANDING } from "@/lib/branding";
 
 /**
  * Shared chrome for the unauthenticated account pages (activate, reset).
@@ -43,10 +44,17 @@ export default function AuthShell({
           <LogoMark className="h-10 w-10 shrink-0" />
           <div className="leading-none">
             <div className="text-xl font-extrabold tracking-tight text-white">
-              Integrated<span style={{ color: VIOLET }}> Suite</span>
+              {BRANDING.appName.trim().split(/\s+/).length > 1 ? (
+                <>
+                  {BRANDING.appName.trim().split(/\s+/).slice(0, -1).join(" ")}
+                  <span style={{ color: VIOLET }}> {BRANDING.appName.trim().split(/\s+/).slice(-1)[0]}</span>
+                </>
+              ) : (
+                BRANDING.appName
+              )}
             </div>
             <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.28em] text-slate-500">
-              IS · Web Synergies
+              {BRANDING.appShortName} · {BRANDING.companyName}
             </div>
           </div>
         </div>

@@ -6,7 +6,7 @@ import {
   AlarmClock, BookOpen, Settings2, Router, Plug, Gauge,
   Shield, Users, KeyRound, Activity, Menu,
   Wifi, Zap, Send, Database, ClipboardList, BrainCircuit,
-  MessageSquare, AlertTriangle, Lightbulb, Radio, LayoutTemplate, Workflow,
+  MessageSquare, Radio, LayoutTemplate, Workflow,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -19,9 +19,8 @@ import AppearanceMenu from "@/components/AppearanceMenu";
 import LanguageMenu from "@/components/LanguageMenu";
 import { useT } from "@/i18n";
 import { FEATURES, type FeatureKey } from "@/lib/features";
+import { BRANDING } from "@/lib/branding";
 import { HomeBackground } from "@/modules/home/HomeBackground";
-
-const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 interface NavChild {
   label: string;
@@ -50,31 +49,6 @@ interface NavItem {
    */
   plantWide?: boolean;
 }
-
-// Former AI Advisor sub-menu, not shown (see the AI Advisor entry below).
-const AI_ADVISOR_CHILDREN: NavItem[] = [
-  { label: "Ask Your Assets",       href: "/ai-copilot",                   icon: MessageSquare,  module: "ai_advisor" },
-  { label: "Health Insights",       href: "/ai-copilot?action=health",     icon: Activity,       module: "ai_advisor" },
-  { label: "Failure Explanations",  href: "/ai-copilot?action=failure",    icon: AlertTriangle,  module: "ai_advisor" },
-  { label: "Smart Recommendations", href: "/ai-copilot?action=recommend",  icon: Lightbulb,      module: "ai_advisor" },
-];
-void AI_ADVISOR_CHILDREN;
-
-/**
- * The earlier "System" group (before November 2026). Data Management now sits in
- * Governance with its own module; Reports is behind VITE_CLASSIC_REPORTS. Put this group back
- * into navItems (and remove those two entries) to restore the old menu.
- */
-const SYSTEM_GROUP: NavItem = {
-  label: "System",
-  icon: Database,
-  module: "reports",
-  children: [
-    { label: "Data Management", href: "/data-management", icon: Database,      module: "data_management", plantWide: true },
-    { label: "Reports",         href: "/reports",         icon: ClipboardList, module: "reports" },
-  ],
-};
-void SYSTEM_GROUP;
 
 const navItems: NavItem[] = [
   { label: "Home", href: "/", icon: Home, module: "dashboard" },
@@ -356,16 +330,16 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         )}>
           {collapsed ? (
             <span className="relative block w-9 h-[18px] bg-white rounded shadow-sm overflow-hidden shrink-0">
-              <img src={`${BASE}/web-synergies-logo-sidebar.png`} alt="Web Synergies"
+              <img src={BRANDING.logoSidebarUrl} alt={BRANDING.companyName}
                 className="absolute top-0 left-0 w-9 max-w-none select-none" draggable={false} />
             </span>
           ) : (
             <>
               <span className="inline-flex items-center bg-white rounded-md p-1 shadow-sm shrink-0">
-                <img src={`${BASE}/web-synergies-logo-sidebar.png`} alt="Web Synergies"
+                <img src={BRANDING.logoSidebarUrl} alt={BRANDING.companyName}
                   className="h-6 w-auto object-contain select-none" draggable={false} />
               </span>
-              <span className="text-sm font-semibold leading-none truncate text-sidebar-accent-foreground">Integrated Suite</span>
+              <span className="text-sm font-semibold leading-none truncate text-sidebar-accent-foreground">{BRANDING.appName}</span>
             </>
           )}
         </div>

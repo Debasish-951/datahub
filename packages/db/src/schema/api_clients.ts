@@ -1,6 +1,4 @@
 import { pgTable, text, timestamp, uuid, integer, boolean, index } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
-import { z } from "zod/v4";
 
 export const apiClientsTable = pgTable("api_clients", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -108,6 +106,4 @@ export const apiClientsTable = pgTable("api_clients", {
   index("api_clients_prev_secret_hash_idx").on(table.previousSecretHash),
 ]);
 
-export const insertApiClientSchema = createInsertSchema(apiClientsTable).omit({ id: true, createdAt: true, updatedAt: true });
-export type InsertApiClient = z.infer<typeof insertApiClientSchema>;
 export type ApiClient = typeof apiClientsTable.$inferSelect;

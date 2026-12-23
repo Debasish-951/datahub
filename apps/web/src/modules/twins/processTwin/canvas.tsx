@@ -239,7 +239,6 @@ export function ProcessCanvas({ scene, edit, rt, sel, setSel, flash, onChange, o
       }
     }
     if ((d.mode === "move" || d.mode === "bend" || d.mode === "end" || d.mode === "resize" || d.mode === "nend") && d.moved) onCommit?.();
-    void e;
   }
 
   function finishWire(b: End) {

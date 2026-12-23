@@ -4,7 +4,6 @@ import { QueryCache, MutationCache, QueryClient, QueryClientProvider } from "@ta
 import { reportForbidden, wasProjectDeletedHere } from "@/lib/session-events";
 import { Loader2 } from "lucide-react";
 import { Toaster } from "@/components/ui/toaster";
-import { Toaster as SonnerToaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Layout from "@/components/Layout";
 import { UserProvider } from "@/contexts/UserContext";
@@ -472,7 +471,6 @@ function App() {
             <AppRouter />
           </WouterRouter>
           <Toaster />
-          <SonnerToaster position="top-right" richColors={false} closeButton />
         </TooltipProvider>
       </UserProvider>
     </QueryClientProvider>

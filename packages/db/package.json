@@ -22,15 +22,13 @@
     "partition-telemetry": "tsx src/partition-telemetry.ts"
   },
   "dependencies": {
+    "dotenv": "^17.4.2",
     "drizzle-orm": "catalog:",
-    "drizzle-zod": "^0.8.3",
-    "pg": "^8.20.0",
-    "zod": "catalog:"
+    "pg": "^8.20.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/pg": "^8.18.0",
-    "dotenv": "^17.4.2",
     "drizzle-kit": "^0.31.9",
     "tsx": "catalog:"
   }

@@ -6,7 +6,7 @@ Custom Node-RED output node for **Nexus-IoT / DataHub** that replaces manual `Bu
 
 ```bash
 cd ~/.node-red
-npm install /Users/deb/Documents/IoT/Nexus-IoT/tools/node-red-contrib-datahub
+npm install <path-to-nexus-iot>/tools/node-red-contrib-datahub
 # Restart Node-RED
 ```
 

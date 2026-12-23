@@ -1,9 +1,0 @@
-[project]
-name = "integrated-suite-docs"
-version = "0.1.0"
-description = "Documentation generation scripts for the Integrated Suite platform"
-requires-python = ">=3.11"
-dependencies = [
-    "python-docx>=1.2.0",
-    "reportlab>=4.5.1",
-]

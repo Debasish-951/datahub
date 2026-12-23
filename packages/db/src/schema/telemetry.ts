@@ -1,6 +1,4 @@
 import { pgTable, text, timestamp, uuid, jsonb, index } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
-import { z } from "zod/v4";
 
 export const telemetryTable = pgTable("telemetry", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -19,6 +17,4 @@ export const telemetryTable = pgTable("telemetry", {
   index("idx_telemetry_asset_ts").on(table.assetId, table.timestamp),
 ]);
 
-export const insertTelemetrySchema = createInsertSchema(telemetryTable).omit({ id: true });
-export type InsertTelemetry = z.infer<typeof insertTelemetrySchema>;
 export type Telemetry = typeof telemetryTable.$inferSelect;

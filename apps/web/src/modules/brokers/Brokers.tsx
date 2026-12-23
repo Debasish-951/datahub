@@ -697,7 +697,7 @@ export default function Brokers() {
               {watchType === "rest_api" && (
                 <div className="rounded-sm bg-blue-50 dark:bg-blue-950/30 text-xs text-blue-700 dark:text-blue-400 px-2.5 py-2">
                   For active HTTP/SQL/Modbus polling, configure a Pull Connector under{" "}
-                  <Link href="/integration-hub" className="underline font-medium">Integration Hub → Connections</Link>.
+                  <Link href="/integrations" className="underline font-medium">Integration Hub → Connections</Link>.
                 </div>
               )}
 

@@ -21,7 +21,7 @@
       "ghsa": "GHSA-mrhx-c7xc-m3w5",
       "module": "zod",
       "expires": "2026-12-10",
-      "reason": "Impact is bounded here, not absent. The advisory is memory growth while zod validates oversized collections that carry size constraints. Every request body passes express.json and urlencoded with a 1 MB limit (artifacts/api-server/src/app.ts) and requestGuard, which refuses bodies with more than 20,000 keys, arrays longer than 20,000 items or nesting deeper than 20 (artifacts/api-server/src/middleware/requestGuard.ts) before any zod schema runs, so the input an attacker controls is capped. The fix exists only in zod 4 (>=4.6.6), a major upgrade that also changes the generated schemas (orval.config.ts pins zod 3 output) and drizzle-zod; it is scheduled before this entry expires."
+      "reason": "Impact is bounded here, not absent. The advisory is memory growth while zod validates oversized collections that carry size constraints. Every request body passes express.json and urlencoded with a 1 MB limit (apps/api/src/app.ts) and requestGuard, which refuses bodies with more than 20,000 keys, arrays longer than 20,000 items or nesting deeper than 20 (apps/api/src/core/middleware/requestGuard.ts) before any zod schema runs, so the input an attacker controls is capped. The fix exists only in zod 4 (>=4.6.6), a major upgrade that also changes the generated schemas (orval.config.ts pins zod 3 output); it is scheduled for review and upgrade."
     }
   ]
 }

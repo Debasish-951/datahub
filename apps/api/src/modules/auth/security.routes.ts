@@ -34,12 +34,6 @@ router.get("/security/rbac-catalog", (_req, res): void => {
 
 // ── Security event stream ────────────────────────────────────────────────────
 
-function parseWindow(value: unknown): Date | undefined {
-  const days = Number(value);
-  if (!Number.isFinite(days) || days <= 0) return undefined;
-  return new Date(Date.now() - Math.min(days, 365) * 86_400_000);
-}
-
 async function queryEvents(req: Request, restrictTo?: readonly string[]) {
   // Every field below is already type-checked, bounded and range-checked by
   // `validate({ query: SecurityEventsQuery })` on the routes, so the repeated

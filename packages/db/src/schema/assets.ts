@@ -1,6 +1,4 @@
 import { pgTable, text, timestamp, integer, uuid, boolean, index } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
-import { z } from "zod/v4";
 
 export const assetsTable = pgTable("assets", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -35,6 +33,4 @@ export const assetsTable = pgTable("assets", {
   index("assets_parent_idx").on(table.parentId),
 ]);
 
-export const insertAssetSchema = createInsertSchema(assetsTable).omit({ id: true, createdAt: true, updatedAt: true });
-export type InsertAsset = z.infer<typeof insertAssetSchema>;
 export type Asset = typeof assetsTable.$inferSelect;
