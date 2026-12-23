@@ -61,7 +61,7 @@ void reportScannerStatus();
 
 // PORT is overridable by the environment (systemd unit, container, shell).
 // Defaults to 8080, which is the target the frontend dev proxy expects — see the
-// `proxy` block in artifacts/iot-platform/vite.config.ts.
+// `proxy` block in apps/web/vite.config.ts.
 const rawPort = process.env["PORT"] ?? "8080";
 const port = Number(rawPort);
 if (Number.isNaN(port) || port <= 0) {

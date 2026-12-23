@@ -119,5 +119,3 @@ export function sceneBounds(scene: ProcessScene): Box | null {
   // Room for labels under the symbols.
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 + 24 };
 }
-
-export const isTagItem = isTag;

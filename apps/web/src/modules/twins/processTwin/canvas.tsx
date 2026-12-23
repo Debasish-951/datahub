@@ -493,6 +493,3 @@ export function ProcessCanvas({ scene, edit, rt, sel, setSel, flash, onChange, o
     </div>
   );
 }
-
-/** Ports of a symbol in world coordinates, with their direction. */
-export function symPorts(s: SymItem) { return symDef(s.type).ports.map((p) => ({ id: p.id, pos: portPos(s, p), dir: portDir(s, p) })); }

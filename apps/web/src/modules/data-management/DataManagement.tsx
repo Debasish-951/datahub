@@ -12,7 +12,7 @@ import { useCurrentUser } from "@/contexts/UserContext";
 import { RoleGuard } from "@/components/RoleGuard";
 import { FEATURES } from "@/lib/features";
 import { cn } from "@/lib/utils";
-import { Database, Play, RefreshCw, Info } from "lucide-react";
+import { Database, Play, RefreshCw } from "lucide-react";
 import DataManagementClassic from "./DataManagementClassic";
 import { OverviewTab, type Storage, type SystemAlert } from "@/modules/data-management/OverviewTab";
 import { RetentionTab, type ChangeRequest } from "@/modules/data-management/RetentionTab";
@@ -23,8 +23,6 @@ import { SettingsTab } from "@/modules/data-management/SettingsTab";
 import { PolicyDialog, PreviewBox, postPreview } from "@/modules/data-management/policy";
 import { getJson, send, whole } from "@/modules/data-management/shared";
 
-/** Kept for reference; the developer note is no longer shown on the page. */
-const SHOW_ARCHITECTURE_NOTE = false;
 const TABS = ["overview", "retention", "health", "archives", "database", "settings"] as const;
 type Tab = typeof TABS[number];
 
@@ -139,17 +137,6 @@ function DataManagementPage() {
           <TabsContent value="archives" className="mt-0"><ArchivesBackupsTab /></TabsContent>
           <TabsContent value="database" className="mt-0"><DatabaseTab /></TabsContent>
           <TabsContent value="settings" className="mt-0"><SettingsTab /></TabsContent>
-          {SHOW_ARCHITECTURE_NOTE && (
-            <section className="rounded-lg border border-border bg-muted/30 p-4 mt-6">
-              <h3 className="text-xs font-semibold mb-2 flex items-center gap-1.5"><Info className="w-3.5 h-3.5 text-primary" /> Storage Architecture</h3>
-              <ul className="text-xs text-muted-foreground space-y-1">
-                <li>• Telemetry is stored in PostgreSQL with three composite indexes optimized for time-series queries: (asset_id, metric, timestamp), (asset_id, timestamp), and (timestamp).</li>
-                <li>• Retention pruning runs automatically in the background every hour; you can also trigger it manually above.</li>
-                <li>• Policies are evaluated most-specific-first: a policy with both Asset ID and Metric overrides one with only Asset ID or only Metric.</li>
-                <li>• The aggregation endpoint (GET /api/system/aggregate) buckets raw rows into time-averaged summaries (min/avg/max) for charting at any granularity.</li>
-              </ul>
-            </section>
-          )}
         </div>
       </Tabs>
 

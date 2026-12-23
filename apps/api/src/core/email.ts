@@ -243,10 +243,9 @@ const smtpTransport: Transport = async (mail) => {
   if (!smtpTransporter) {
     let nodemailer: { createTransport: (o: Record<string, unknown>) => typeof smtpTransporter };
     try {
-      // Dynamic + externalised so the bundle builds without the dependency, and
-      // the specifier is held in a variable so `tsc` does not demand the types
-      // of a package that is optional by design.
-      // Install with: pnpm --filter @workspace/api-server add nodemailer
+      // Dynamic + externalised so the bundle stays clean even when optional;
+      // the specifier is held in a variable so `tsc` does not demand @types/nodemailer.
+      // (`nodemailer` is listed in apps/api/package.json dependencies.)
       const specifier = "nodemailer";
       nodemailer = (await import(specifier)) as never;
     } catch (err) {

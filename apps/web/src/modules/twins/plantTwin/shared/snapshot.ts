@@ -11,10 +11,6 @@ function download(url: string, name: string) {
 
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
 
-export function snapshotCanvas(canvas: HTMLCanvasElement, name: string) {
-  download(canvas.toDataURL("image/png"), `${name}-${stamp()}`);
-}
-
 /** Draws an SVG element (with computed size) onto a canvas, over an optional background image. */
 export async function snapshotSvg(svg: SVGSVGElement, name: string, opts: { background?: string; bg?: string } = {}) {
   const box = svg.getBoundingClientRect();

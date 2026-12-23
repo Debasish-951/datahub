@@ -75,7 +75,7 @@ function readBrand(env: Record<string, string>): BrandConfig {
 function buildManifest(brand: BrandConfig, normalizedBase: string): string {
   const faviconMime = MIME_BY_EXT[path.extname(brand.faviconFile).toLowerCase()];
   const icons = brand.faviconFile
-    ? [{ src: `${normalizedBase}branding/${encodeURIComponent(brand.faviconFile)}`, sizes: "any", type: faviconMime || "image/png" }]
+    ? [{ src: `${normalizedBase}brand-assets/${encodeURIComponent(brand.faviconFile)}`, sizes: "any", type: faviconMime || "image/png" }]
     : [];
   return JSON.stringify(
     {
@@ -96,12 +96,12 @@ function buildManifest(brand: BrandConfig, normalizedBase: string): string {
 /**
  * Single-folder white-label branding plugin backed by `apps/web/branding/`.
  * - Injects <title>, theme-color, favicon, and manifest link into index.html
- * - Serves /branding/* and /manifest.webmanifest during dev (with live reload)
- * - Emits branding/* assets and manifest.webmanifest into dist/public on build
+ * - Serves /brand-assets/* and /manifest.webmanifest during dev (with live reload)
+ * - Emits brand-assets/* and manifest.webmanifest into dist/public on build
  */
 function brandingPlugin(basePath: string, env: Record<string, string>): Plugin {
   const normalizedBase = basePath.endsWith("/") ? basePath : `${basePath}/`;
-  const brandingPrefix = `${normalizedBase}branding/`;
+  const brandingPrefix = `${normalizedBase}brand-assets/`;
   const manifestUrl = `${normalizedBase}manifest.webmanifest`;
 
   return {
@@ -132,11 +132,14 @@ function brandingPlugin(basePath: string, env: Record<string, string>): Plugin {
     },
     configureServer(server) {
       server.watcher.add(brandingDir);
-      server.watcher.on("change", (changed) => {
+      const reloadBranding = (changed: string) => {
         if (changed.startsWith(brandingDir + path.sep)) {
           server.ws.send({ type: "full-reload" });
         }
-      });
+      };
+      server.watcher.on("change", reloadBranding);
+      server.watcher.on("add", reloadBranding);
+      server.watcher.on("unlink", reloadBranding);
 
       server.middlewares.use((req, res, next) => {
         const reqPath = (req.url ?? "").split("?")[0];
@@ -193,7 +196,7 @@ function brandingPlugin(basePath: string, env: Record<string, string>): Plugin {
         if (!entry.isFile() || entry.name === "brand.json") continue;
         this.emitFile({
           type: "asset",
-          fileName: `branding/${entry.name}`,
+          fileName: `brand-assets/${entry.name}`,
           source: fs.readFileSync(path.join(brandingDir, entry.name)),
         });
       }

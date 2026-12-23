@@ -9,8 +9,8 @@ import { ALLOWED_TYPES } from "./file-types";
  *
  * ── Outside every executable and served directory ────────────────────────────
  *
- * The deployment serves `artifacts/iot-platform/dist/public` through nginx and
- * runs `artifacts/api-server/dist`. Uploads go to NEITHER. The default is a
+ * The deployment serves `apps/web/dist/public` through nginx and
+ * runs `apps/api/dist`. Uploads go to NEITHER. The default is a
  * sibling `var/uploads`, and `UPLOAD_DIR` should point at something outside the
  * deployment tree entirely (`/var/lib/nexus/uploads`) in production.
  *

@@ -1,7 +1,7 @@
 /**
  * Monthly partitions of `telemetry`, once it has been converted with
  * `pnpm --filter @workspace/db run partition-telemetry` (see
- * lib/db/src/partition-telemetry.ts and docs/features/data-management.md).
+ * packages/db/src/partition-telemetry.ts and docs/features/data-management.md).
  *
  * Partitions live in the `telemetry_parts` schema as `pYYYY_MM`, plus
  * `pdefault` for readings outside every month. While partitioned:

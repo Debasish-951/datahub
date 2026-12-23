@@ -28,11 +28,9 @@ catalog:
 minimumReleaseAge: 1440
 
 onlyBuiltDependencies:
-  - '@swc/core'
   - core-js
   - esbuild
   - msw
-  - unrs-resolver
 
 overrides:
   # ── Supply-chain remediation ────────────────────────────────────────────────

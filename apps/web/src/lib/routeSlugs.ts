@@ -61,6 +61,7 @@ const SLUGS: Record<string, string> = {
   "/live":                "i4t1p7dc",
   "/settings":            "k9v6z2ws",
   "/ai-reports":          "q2f7k9wd",
+  "/section":             "m4p8r2wk",
 };
 
 const TOKEN_TO_PATH: Record<string, string> = Object.fromEntries(

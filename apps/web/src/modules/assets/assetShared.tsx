@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormField, FormItem, FormLabel, FormControl, FormDescription } from "@/components/ui/form";
 import {
-  Calculator, HelpCircle, TrendingUp, RefreshCw, Download, CheckCircle2,
+  Calculator, HelpCircle, TrendingUp, RefreshCw, Download,
 } from "lucide-react";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -88,33 +88,6 @@ export function siteOf(asset: Asset, all: Asset[]): string {
   return cur.id === asset.id ? "—" : cur.name;
 }
 
-// Fetch computed health for a set of assets. Returns a map id -> health.
-export function useAssetHealthMap(assetIds: string[]): Record<string, AssetHealth> {
-  const [map, setMap] = useState<Record<string, AssetHealth>>({});
-  const key = assetIds.join(",");
-  useEffect(() => {
-    let cancelled = false;
-    if (assetIds.length === 0) { setMap({}); return; }
-    const load = () => Promise.all(assetIds.map(async (id) => {
-      try {
-        const res = await fetch(`/api/assets/${id}/health`, { credentials: "include" });
-        return res.ok ? ([id, await res.json()] as const) : null;
-      } catch { return null; }
-    })).then((entries) => {
-      if (cancelled) return;
-      const m: Record<string, AssetHealth> = {};
-      for (const e of entries) if (e) m[e[0]] = e[1];
-      setMap(m);
-    });
-    void load();
-    // Same interval as the asset details page, so the times shown stay current.
-    const timer = setInterval(() => { void load(); }, 30_000);
-    return () => { cancelled = true; clearInterval(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return map;
-}
-
 export function HealthBar({ pct }: { pct: number | null }) {
   if (pct == null) return <span className="text-muted-foreground/50 text-xs">—</span>;
   const color = pct >= 70 ? "bg-green-500" : pct >= 40 ? "bg-amber-500" : "bg-red-500";
@@ -125,23 +98,6 @@ export function HealthBar({ pct }: { pct: number | null }) {
         <div className={cn("h-full rounded-full", color)} style={{ width: `${pct}%` }} />
       </div>
     </div>
-  );
-}
-
-// ── Attribute type badge ──────────────────────────────────────────────────────
-export function AttributeType({ type }: { type: string }) {
-  const styles: Record<string, string> = {
-    static:  "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
-    dynamic: "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300",
-    metric:  "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300",
-    runtime: "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300",
-  };
-  return (
-    <span className={cn("text-xs px-1.5 py-0.5 rounded font-medium inline-flex items-center gap-1",
-      styles[type] ?? "bg-muted text-muted-foreground")}>
-      {type === "runtime" && <Calculator className="w-2.5 h-2.5" />}
-      {type}
-    </span>
   );
 }
 
@@ -179,10 +135,6 @@ export function flattenPayload(obj: Record<string, any>, prefix = "", out: Recor
 }
 
 export const CSV_EXAMPLE = `name,type,dataType,tagName,uom\nTemperature,dynamic,double,device-01.temperature,°C\nEnergy kWh,dynamic,double,device-01.energy_kwh,kWh\nDevice ID,static,text,device-01.device_serial,`;
-export const JSON_EXAMPLE = JSON.stringify([
-  { name: "Temperature", type: "dynamic", dataType: "double", tagName: "device-01.temperature", uom: "°C" },
-  { name: "Energy kWh", type: "dynamic", dataType: "double", tagName: "device-01.energy_kwh", uom: "kWh" },
-], null, 2);
 
 const TIME_RANGES = [
   { label: "1 min", hours: 1 / 60 }, { label: "5 min", hours: 5 / 60 },
@@ -436,42 +388,6 @@ export function ExpressionEditor({ control, attrNames }: { control: any; attrNam
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-// ── Import preview table ──────────────────────────────────────────────────────
-export function ImportPreviewTable({ rows }: { rows: AttrDef[] }) {
-  return (
-    <div className="rounded border border-border overflow-hidden">
-      <div className="bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-        <CheckCircle2 className="w-3.5 h-3.5 text-green-500" />
-        {rows.length} row{rows.length !== 1 ? "s" : ""} parsed — review before importing
-      </div>
-      <div className="max-h-48 overflow-auto">
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b border-border/50 bg-muted/30">
-              <th className="text-left px-3 py-1.5 font-medium text-muted-foreground">Name</th>
-              <th className="text-left px-3 py-1.5 font-medium text-muted-foreground">Type</th>
-              <th className="text-left px-3 py-1.5 font-medium text-muted-foreground">Data Type</th>
-              <th className="text-left px-3 py-1.5 font-medium text-muted-foreground">Tag Name</th>
-              <th className="text-left px-3 py-1.5 font-medium text-muted-foreground">UoM</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i} className="border-b border-border/50 last:border-0">
-                <td className="px-3 py-1.5 font-medium">{r.name}</td>
-                <td className="px-3 py-1.5 text-muted-foreground">{r.type}</td>
-                <td className="px-3 py-1.5 text-muted-foreground">{r.dataType}</td>
-                <td className="px-3 py-1.5 font-mono text-muted-foreground">{r.tagName || "—"}</td>
-                <td className="px-3 py-1.5">{r.uom || "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
     </div>
   );
 }

@@ -86,8 +86,7 @@ const navItems: NavItem[] = [
   { label: "Live Twin", href: "/live-twin", icon: Radio, module: "live_twin" },
   // AI Advisor: the Advisor page (its four modes are cards at the top of that page)
   // and AI Reports, written for the reader's level. Before November 2026 this was a
-  // single entry ({ label: "AI Advisor", href: "/ai-copilot", ... }); the older
-  // per-mode sub-items are kept in AI_ADVISOR_CHILDREN.
+  // single entry ({ label: "AI Advisor", href: "/ai-copilot", ... }).
   {
     label: "AI Advisor",
     icon: BrainCircuit,

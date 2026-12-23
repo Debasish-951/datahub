@@ -106,25 +106,3 @@ export function compactUp<T extends GridRect & { id: string }>(items: T[]): T[] 
   const byId = new Map(settled.map((p) => [p.id, p]));
   return items.map((i) => byId.get(i.id) ?? i);
 }
-
-/**
- * The size closest to the one asked for that does not run into another widget.
- * Keeps the current size if no smaller size fits, which only happens when the
- * widget already overlapped another before the resize began.
- */
-export function largestFreeSize(
-  others: GridRect[], widget: GridRect, wantW: number, wantH: number,
-): { w: number; h: number } {
-  let best = { w: widget.w, h: widget.h };
-  let bestLoss = Infinity;
-  for (let w = wantW; w >= MIN_W; w--) {
-    for (let h = wantH; h >= MIN_H; h--) {
-      const loss = wantW - w + (wantH - h);
-      if (loss < bestLoss && isFree({ x: widget.x, y: widget.y, w, h }, others)) {
-        bestLoss = loss;
-        best = { w, h };
-      }
-    }
-  }
-  return best;
-}

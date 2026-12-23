@@ -36,7 +36,7 @@ function logoUrl(rawOverride: unknown, fileName: string): string {
   const v = typeof rawOverride === "string" ? rawOverride.trim() : "";
   if (v && isSafeImageUrl(v)) return v;
   const safe = safeAssetName(fileName);
-  return safe ? `${BASE}/branding/${encodeURIComponent(safe)}` : "";
+  return safe ? `${BASE}/brand-assets/${encodeURIComponent(safe)}` : "";
 }
 
 export const BRANDING = {
@@ -46,9 +46,9 @@ export const BRANDING = {
   companyLegalName: str(import.meta.env.VITE_COMPANY_LEGAL_NAME, brandConfig.companyLegalName),
   copyrightYear: str(import.meta.env.VITE_COPYRIGHT_YEAR, brandConfig.copyrightYear),
   appVersion: str(import.meta.env.VITE_APP_VERSION, brandConfig.appVersion),
-  description: brandConfig.description,
-  themeColor: brandConfig.themeColor,
-  backgroundColor: brandConfig.backgroundColor,
+  description: str(import.meta.env.VITE_APP_DESCRIPTION, brandConfig.description),
+  themeColor: str(import.meta.env.VITE_THEME_COLOR, brandConfig.themeColor),
+  backgroundColor: str(import.meta.env.VITE_BACKGROUND_COLOR, brandConfig.backgroundColor),
   logoLoginUrl: logoUrl(import.meta.env.VITE_LOGO_LOGIN_URL, brandConfig.logoLoginFile),
   logoSidebarUrl: logoUrl(import.meta.env.VITE_LOGO_SIDEBAR_URL, brandConfig.logoSidebarFile),
 } as const;
