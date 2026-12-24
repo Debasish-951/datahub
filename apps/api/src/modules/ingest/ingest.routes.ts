@@ -702,22 +702,63 @@ async function withDeadlockRetry<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+const assetAttrLocks = new Map<string, Promise<void>>();
+
 /**
- * Write the assigned values in ONE statement. A late reading must not overwrite
- * a newer value already shown, so attributes stamped after `ts` are skipped.
- * Returns the ids actually updated.
+ * Serialize attribute updates per asset in-process so a burst of concurrent
+ * payloads for the same device waits in memory instead of exhausting DB pool
+ * connections on row locks.
+ */
+async function withAssetAttrLock<T>(assetId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = assetAttrLocks.get(assetId) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((resolve) => { release = resolve; });
+  const tail = prev.then(() => next, () => next);
+  assetAttrLocks.set(assetId, tail);
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (assetAttrLocks.get(assetId) === tail) assetAttrLocks.delete(assetId);
+  }
+}
+
+function compareUuid(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Write the assigned values in ONE statement with deterministic UUID row-lock
+ * ordering (`WITH locked AS MATERIALIZED ... ORDER BY a.id FOR NO KEY UPDATE`).
+ * Without the materialized lock CTE, PostgreSQL switches to Hash Join + Seq Scan
+ * at ~30+ attributes and locks rows in physical heap order, causing deadlocks
+ * under concurrent bursts for the same device.
+ *
+ * A late reading must not overwrite a newer value already shown, so attributes
+ * stamped after `ts` are skipped. Returns the ids actually updated.
  */
 async function writeAttributeValues(assigned: Map<string, unknown>, ts: Date): Promise<Set<string>> {
   if (assigned.size === 0) return new Set();
-  // Sort by attribute UUID so concurrent requests lock rows in a consistent order.
-  const ordered = [...assigned.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const ordered = [...assigned.entries()].sort(([a], [b]) => compareUuid(a, b));
+  const idList = ordered.map(([id]) => sql`${id}::uuid`);
   const values = ordered.map(([id, value]) =>
     sql`(${id}::uuid, ${value === null || value === undefined ? null : JSON.stringify(value)}::jsonb, ${isBlankReading(value) ? "bad" : "good"}::text)`);
   const result = await withDeadlockRetry(() => db.execute<{ id: string }>(sql`
+    WITH locked AS MATERIALIZED (
+      SELECT a.id
+      FROM attributes AS a
+      WHERE a.id IN (${sql.join(idList, sql`, `)})
+        AND (a."timestamp" IS NULL OR a."timestamp" <= ${ts})
+      ORDER BY a.id
+      FOR NO KEY UPDATE
+    )
     UPDATE attributes AS a
     SET value = v.val, "timestamp" = ${ts}, quality = v.q
-    FROM (VALUES ${sql.join(values, sql`, `)}) AS v(id, val, q)
-    WHERE a.id = v.id AND (a."timestamp" IS NULL OR a."timestamp" <= ${ts})
+    FROM locked
+    JOIN (VALUES ${sql.join(values, sql`, `)}) AS v(id, val, q) ON v.id = locked.id
+    WHERE a.id = locked.id
+      AND (a."timestamp" IS NULL OR a."timestamp" <= ${ts})
     RETURNING a.id
   `));
   return new Set(result.rows.map((r) => r.id));
@@ -741,18 +782,28 @@ async function evaluateRuntimeAttributes(allAttrs: AttrRow[], ts: Date): Promise
       if (!(safeId in vars)) vars[safeId] = num;
     }
   }
-  const orderedRuntime = [...runtime].sort((a, b) => a.id.localeCompare(b.id));
+  const orderedRuntime = [...runtime].sort((a, b) => compareUuid(a.id, b.id));
+  const idList = orderedRuntime.map((attr) => sql`${attr.id}::uuid`);
   const rows = orderedRuntime.map((attr) => {
     const result = evalExpression(attr.expression!, vars);
     return sql`(${attr.id}::uuid, ${JSON.stringify(result)}::jsonb, ${result !== null}::boolean)`;
   });
   await withDeadlockRetry(() => db.execute(sql`
+    WITH locked AS MATERIALIZED (
+      SELECT a.id
+      FROM attributes AS a
+      WHERE a.id IN (${sql.join(idList, sql`, `)})
+        AND (a."timestamp" IS NULL OR a."timestamp" <= ${ts})
+      ORDER BY a.id
+      FOR NO KEY UPDATE
+    )
     UPDATE attributes AS a
     SET value = CASE WHEN v.ok THEN v.val ELSE a.value END,
         "timestamp" = ${ts},
         quality = CASE WHEN v.ok THEN 'good' ELSE 'bad' END
-    FROM (VALUES ${sql.join(rows, sql`, `)}) AS v(id, val, ok)
-    WHERE a.id = v.id
+    FROM locked
+    JOIN (VALUES ${sql.join(rows, sql`, `)}) AS v(id, val, ok) ON v.id = locked.id
+    WHERE a.id = locked.id
       AND (a."timestamp" IS NULL OR a."timestamp" <= ${ts})
   `));
 }
@@ -922,11 +973,13 @@ export async function processNormalised(
   // Matched in memory and written in one statement (it was two UPDATEs per metric).
   const attrs = attrsByAsset.get(assetId) ?? [];
   const assigned = assignAttributeValues(attrs, n.deviceId, metrics, n.sensorSerial);
-  const written = await writeAttributeValues(assigned, ts);
-  for (const a of attrs) if (written.has(a.id)) a.value = assigned.get(a.id);
+  await withAssetAttrLock(assetId, async () => {
+    const written = await writeAttributeValues(assigned, ts);
+    for (const a of attrs) if (written.has(a.id)) a.value = assigned.get(a.id);
 
-  // Evaluate runtime (computed) attributes from the values just written.
-  await evaluateRuntimeAttributes(attrs, ts);
+    // Evaluate runtime (computed) attributes from the values just written.
+    await evaluateRuntimeAttributes(attrs, ts);
+  });
 
   // Evaluate alarm rules — skip when asset is in maintenance mode
   const shareAlarms = share.maintenance
