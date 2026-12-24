@@ -165,8 +165,36 @@ export function unboundedRowsPerDay(pairs: PairDays[], policies: RetentionPolicy
 }
 
 async function telemetrySize(): Promise<{ estRows: number; bytes: number; pretty: string }> {
+  // Support native partitioned tables (sum leaf sizes) and TimescaleDB hypertables (QA-HIGH-17).
+  const kind = await pool.query<{ relkind: string }>(`SELECT relkind FROM pg_class WHERE oid = to_regclass('public.telemetry')`);
+  const relkind = kind.rows[0]?.relkind;
+  if (relkind === "p") {
+    const r = await pool.query<{ est: string; bytes: string; pretty: string }>(`
+      SELECT COALESCE(SUM(GREATEST(c.reltuples, 0)), 0)::bigint AS est,
+             COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint AS bytes,
+             pg_size_pretty(COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint) AS pretty
+      FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+      WHERE i.inhparent = to_regclass('public.telemetry')`);
+    const row = r.rows[0];
+    return { estRows: Number(row?.est ?? 0), bytes: Number(row?.bytes ?? 0), pretty: row?.pretty ?? "0 bytes" };
+  }
+  const hasTs = await pool.query(`SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'`).catch(() => ({ rowCount: 0 }));
+  if (hasTs.rowCount) {
+    const ht = await pool.query<{ bytes: string; pretty: string; est: string }>(`
+      SELECT hypertable_size('public.telemetry')::bigint AS bytes,
+             pg_size_pretty(hypertable_size('public.telemetry')::bigint) AS pretty,
+             COALESCE((SELECT SUM(GREATEST(c.reltuples, 0))::bigint
+                       FROM timescaledb_information.chunks ch
+                       JOIN pg_class c ON c.relname = ch.chunk_name
+                       WHERE ch.hypertable_schema = 'public' AND ch.hypertable_name = 'telemetry'), 0) AS est
+      WHERE EXISTS (SELECT 1 FROM timescaledb_information.hypertables WHERE hypertable_schema = 'public' AND hypertable_name = 'telemetry')
+    `).catch(() => ({ rows: [] as Array<{ bytes: string; pretty: string; est: string }> }));
+    if (ht.rows[0]) {
+      return { estRows: Number(ht.rows[0].est), bytes: Number(ht.rows[0].bytes), pretty: ht.rows[0].pretty };
+    }
+  }
   const r = await pool.query<{ est: string; bytes: string; pretty: string }>(`
-    SELECT c.reltuples::bigint AS est,
+    SELECT GREATEST(c.reltuples, 0)::bigint AS est,
            pg_total_relation_size(c.oid) AS bytes,
            pg_size_pretty(pg_total_relation_size(c.oid)) AS pretty
     FROM pg_class c WHERE c.oid = 'telemetry'::regclass`);
@@ -577,16 +605,22 @@ router.get("/system/retention", async (_req, res): Promise<void> => {
 router.post("/system/retention", validate({ body: RetentionBody }), async (req, res): Promise<void> => {
   const body = req.body as z.infer<typeof RetentionBody>;
   if (body.enabled !== false) {
-    let extra = 1;
+    let extra = 0;
+    let estimateComplete = false;
     if (rollupsEnabled()) {
       const current = await db.select().from(dataRetentionTable);
       const est = await estimateFor([...current, { id: "proposed", assetId: body.assetId ?? null, metric: body.metric ?? null, retentionDays: body.retentionDays, enabled: true }]);
       extra = Math.max(0, est.rows - est.current);
+      estimateComplete = !est.limited;
     }
-    if (await approvalRequired(extra)) {
-      const request = await requestApproval(req, "policy_change", { op: "create", body }, `Create retention policy "${body.name}" (${body.retentionDays} days)`, extra);
-      res.status(202).json({ pendingApproval: true, request });
-      return;
+    // Fail closed when rollups are off or incomplete so two-person approval cannot be bypassed (QA-HIGH-10).
+    if (!estimateComplete || await approvalRequired(extra)) {
+      const s = await getDataSettings();
+      if (s.approval.enabled || await approvalRequired(extra)) {
+        const request = await requestApproval(req, "policy_change", { op: "create", body }, `Create retention policy "${body.name}" (${body.retentionDays} days)`, extra);
+        res.status(202).json({ pendingApproval: true, request });
+        return;
+      }
     }
   }
   const policy = await applyPolicyChange("create", null, body as Record<string, unknown>, req);
@@ -599,7 +633,8 @@ router.put("/system/retention/:id", validate({ params: IdParams, body: UpdateRet
   const current = await db.select().from(dataRetentionTable);
   const existing = current.find((p) => p.id === id);
   if (!existing) { res.status(404).json({ error: "Policy not found" }); return; }
-  let extra = 1;
+  let extra = 0;
+  let estimateComplete = false;
   if (rollupsEnabled()) {
     const merged = {
       ...existing,
@@ -610,8 +645,10 @@ router.put("/system/retention/:id", validate({ params: IdParams, body: UpdateRet
     };
     const est = await estimateFor([...current.filter((p) => p.id !== id), merged]);
     extra = Math.max(0, est.rows - est.current);
+    estimateComplete = !est.limited;
   }
-  if (await approvalRequired(extra)) {
+  const approvalCfg = await getDataSettings();
+  if ((approvalCfg.approval.enabled && !estimateComplete) || await approvalRequired(extra)) {
     const request = await requestApproval(req, "policy_change", { op: "update", id, body }, `Change retention policy "${existing.name}"`, extra);
     res.status(202).json({ pendingApproval: true, request });
     return;
@@ -636,12 +673,16 @@ router.delete("/system/retention/:id", validate({ params: IdParams }), async (re
 
 // ── Manual pruning trigger ────────────────────────────────────────────────────
 router.post("/system/retention/run", async (req, res): Promise<void> => {
-  let estRows = 1;
+  let estRows = 0;
+  let estimateComplete = false;
   if (rollupsEnabled()) {
     const current = await db.select().from(dataRetentionTable);
-    estRows = (await estimateFor(current)).rows;
+    const est = await estimateFor(current);
+    estRows = est.rows;
+    estimateComplete = !est.limited;
   }
-  if (await approvalRequired(estRows)) {
+  const approvalCfg = await getDataSettings();
+  if ((approvalCfg.approval.enabled && !estimateComplete) || await approvalRequired(estRows)) {
     const request = await requestApproval(req, "manual_prune", {}, "Run pruning now", estRows);
     res.status(202).json({ pendingApproval: true, request });
     return;
@@ -775,14 +816,20 @@ const PRUNE_BATCH_SIZE = 5000;
 /** Batches per table per run; the hourly job picks up the rest next time. */
 const PRUNE_MAX_BATCHES = 200;
 
-/** Delete matching rows in batches by primary key. Returns the number deleted. */
+/** Delete matching rows in batches by primary key (composite for telemetry partitioning/hypertables). */
 async function deleteInBatches(table: PgTable, where: SQL): Promise<number> {
+  const isTelemetry = table === telemetryTable;
   let total = 0;
   for (let i = 0; i < PRUNE_MAX_BATCHES; i++) {
-    const result = await db.execute(sql`
-      DELETE FROM ${table} WHERE id IN (
-        SELECT id FROM ${table} WHERE ${where} LIMIT ${PRUNE_BATCH_SIZE}
-      )`);
+    const result = isTelemetry
+      ? await db.execute(sql`
+          DELETE FROM ${table} WHERE (id, "timestamp") IN (
+            SELECT id, "timestamp" FROM ${table} WHERE ${where} LIMIT ${PRUNE_BATCH_SIZE}
+          )`)
+      : await db.execute(sql`
+          DELETE FROM ${table} WHERE id IN (
+            SELECT id FROM ${table} WHERE ${where} LIMIT ${PRUNE_BATCH_SIZE}
+          )`);
     const n = result.rowCount ?? 0;
     total += n;
     if (n < PRUNE_BATCH_SIZE) break;

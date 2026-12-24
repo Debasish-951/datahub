@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, uuid, integer, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, uuid, integer, jsonb, index } from "drizzle-orm/pg-core";
 
 export interface MappingRule {
   from: string; // incoming field name
@@ -8,6 +8,8 @@ export interface MappingRule {
 export const brokersTable = pgTable("brokers", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
+  /** Optional root project scope; when set, MQTT messages can only target assets inside this project. */
+  projectId: uuid("project_id"),
   type: text("type").notNull().default("mqtt"), // mqtt|rest_api|azure_iot|azure_event_hub
   endpoint: text("endpoint"),
   status: text("status").notNull().default("disconnected"), // connected|disconnected|error
@@ -23,6 +25,8 @@ export const brokersTable = pgTable("brokers", {
   mappingRules: jsonb("mapping_rules").$type<MappingRule[]>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
-});
+}, (table) => [
+  index("idx_brokers_project_id").on(table.projectId),
+]);
 
 export type Broker = typeof brokersTable.$inferSelect;

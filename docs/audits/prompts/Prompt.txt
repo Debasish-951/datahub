@@ -519,3 +519,33 @@ Do not implement any fixes until the audit findings and recommended changes have
 After approval, implement the fixes systematically, execute regression and security tests, and produce a final remediation verification report.
 
 The ultimate objective is to make the application secure, reliable, maintainable, performant, and suitable for enterprise production deployment.
+
+# 18. IOT TELEMETRY CHECKS
+First identify the devices, protocols, message rate and data flow from device to
+dashboard. Then verify: device identity and authentication; tenant isolation and
+topic permissions; duplicate, late, out-of-order and malformed messages; clock
+drift and time zones; unit and value accuracy from raw payload to report; offline
+buffering, replay and reconnect storms; alert accuracy and delay; data retention
+and storage growth; firmware updates and remote commands, if present.
+Also use OWASP IoT Top 10 and ETSI EN 303 645.
+
+# 19. PRODUCT OWNER REVIEW
+Walk through each workflow as each user role. Report missing features, confusing
+screens and wrong business logic. Keep these separate from defects.
+
+# 20. REPEATABLE AUDITS
+- Before starting, read /qa-audit/findings.md if it exists.
+- Keep the same ID for the same issue. Mark each one Open, Fixed-Verified,
+  Accepted Risk or False Positive. Change severity only with new evidence.
+- Retest previous findings first, then look for new ones.
+- Keep /qa-audit/coverage.md showing which modules were checked. Audit unchecked
+  modules next. This folder may be written to in read-only mode.
+- Label each finding Reproduced, Found in Code or Suspected.
+
+# 21. RELEASE CRITERIA
+The application passes when there are no open Critical or High defects, critical
+workflows pass testing, and remaining Medium or Low risks are documented.
+Enhancements never block release. If these criteria are met, say so. Do not
+create findings just to fill a report.
+
+Audit one module at a time, save results after each, and tell me which modules remain.

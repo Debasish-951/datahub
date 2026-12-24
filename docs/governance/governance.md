@@ -53,8 +53,8 @@ Every document section should carry a confidence rating at the top:
 | Security control changed | `docs/security/security-architecture.md`, `docs/security/threat-model.md` |
 | Deployment configuration changed | `docs/architecture/08-deployment-architecture.md`, `docs/operations/runbook.md` |
 | New architectural decision | New `docs/adr/ADR-XXX-*.md` |
-| Technical debt resolved | Update `docs/review/technical-debt-register.md` |
-| New feature added | `docs/overview/project-overview.md`, `docs/review/requirements-traceability.md` |
+| Technical debt resolved | Update `docs/audits/review/technical-debt-register.md` |
+| New feature added | `docs/overview/project-overview.md`, `docs/audits/review/requirements-traceability.md` |
 
 ---
 

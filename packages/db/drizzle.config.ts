@@ -25,9 +25,10 @@ if (!process.env.DATABASE_URL) {
  * Asked through a child process because this file is loaded synchronously.
  */
 function telemetryPartitioned(): boolean {
-  const script = `const {Client}=require("pg");(async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();const r=await c.query("select relkind from pg_class where oid = to_regclass('public.telemetry')");process.stdout.write(r.rows[0]?.relkind??"");await c.end()})().catch(()=>process.exit(0))`;
+  const script = `const {Client}=require("pg");(async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();const r=await c.query("select relkind from pg_class where oid = to_regclass('public.telemetry')");if(r.rows[0]?.relkind==="p"){process.stdout.write("p");await c.end();return;}const ht=await c.query("select 1 from pg_extension where extname='timescaledb'");if(ht.rowCount){const h=await c.query("select 1 from timescaledb_information.hypertables where hypertable_schema='public' and hypertable_name='telemetry'");if(h.rowCount){process.stdout.write("h");await c.end();return;}}process.stdout.write(r.rows[0]?.relkind??"");await c.end()})().catch(()=>process.exit(0))`;
   try {
-    return execFileSync(process.execPath, ["-e", script], { encoding: "utf8", env: process.env, timeout: 15000 }).trim() === "p";
+    const res = execFileSync(process.execPath, ["-e", script], { encoding: "utf8", env: process.env, timeout: 15000 }).trim();
+    return res === "p" || res === "h";
   } catch {
     return false;
   }

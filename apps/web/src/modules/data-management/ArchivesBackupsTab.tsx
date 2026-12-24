@@ -144,7 +144,13 @@ export function ArchivesBackupsTab() {
               <p className="text-xs text-muted-foreground">
                 For multi-million-row offboarding exports, use <code className="font-mono">scripts/ops/export-project.sh</code> on the server.
               </p>
-              <Button size="sm" className="h-8 text-xs gap-1.5" onClick={() => void doProjectBackup()} disabled={!selectedProjectId || exportingProject || projects.isLoading}>
+              <Button size="sm" className="h-8 text-xs gap-1.5" onClick={() => {
+                if (backupFrom && backupTo && backupFrom > backupTo) {
+                  toast({ title: "Invalid date range", description: "From date must be on or before To date (UTC).", variant: "destructive" });
+                  return;
+                }
+                void doProjectBackup();
+              }} disabled={!selectedProjectId || exportingProject || projects.isLoading}>
                 {exportingProject ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderDown className="w-3.5 h-3.5" />}
                 {exportingProject ? "Building ZIP…" : "Download Project Backup (.zip)"}
               </Button>
@@ -169,7 +175,7 @@ export function ArchivesBackupsTab() {
               {months.map(([m, files]) => (
                 <Fragment key={m}>
                   <tr className="cursor-pointer" onClick={() => setOpenMonth(openMonth === m ? null : m)}>
-                    <td className={cn(td, "font-medium")}>{format(new Date(`${m}-01T00:00:00Z`), "MMMM yyyy")}</td>
+                    <td className={cn(td, "font-medium")}>{new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01T00:00:00Z`))}</td>
                     <td className={tdr}>{files.length}</td>
                     <td className={tdr}>{whole.format(files.reduce((n, f) => n + f.rows, 0))}</td>
                     <td className={tdr}>{fmtBytes(files.reduce((n, f) => n + f.bytes, 0))}</td>

@@ -47,10 +47,22 @@ async function settle(id: string, attempts: number, maxAttempts: number, ok: boo
 }
 
 export async function runDeliveryTick(): Promise<number> {
-  const due = await db.select().from(destinationDeliveriesTable)
-    .where(and(eq(destinationDeliveriesTable.status, "pending"), lte(destinationDeliveriesTable.nextAttemptAt, new Date())))
-    .orderBy(destinationDeliveriesTable.nextAttemptAt)
-    .limit(BATCH);
+  // Claim due rows atomically with FOR UPDATE SKIP LOCKED so multiple replicas never double-deliver (QA-MED-12).
+  const claimRes = await db.execute(sql`
+    UPDATE destination_deliveries
+    SET next_attempt_at = now() + interval '60 seconds'
+    WHERE id IN (
+      SELECT id FROM destination_deliveries
+      WHERE status = 'pending' AND next_attempt_at <= now()
+      ORDER BY next_attempt_at ASC
+      LIMIT ${BATCH}
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id
+  `);
+  const claimedIds = (claimRes.rows as Array<{ id: string }>).map((r) => r.id);
+  if (claimedIds.length === 0) return 0;
+  const due = await db.select().from(destinationDeliveriesTable).where(inArray(destinationDeliveriesTable.id, claimedIds));
   if (due.length === 0) return 0;
 
   const destIds = [...new Set(due.map((d) => d.destinationId))];
@@ -144,7 +156,8 @@ export function stopDeliveryWorker(): void {
 
 /** Retention for the outbox and the delivery log (hourly from index.ts). */
 export async function pruneIntegrationData(days = Number(process.env.INTEGRATION_LOG_RETENTION_DAYS ?? 30)): Promise<void> {
-  const cutoff = new Date(Date.now() - Math.max(1, days) * 86_400_000);
+  const safeDays = Number.isFinite(days) && days >= 1 ? Math.floor(days) : 30;
+  const cutoff = new Date(Date.now() - safeDays * 86_400_000);
   await db.delete(destinationDeliveriesTable).where(and(
     lt(destinationDeliveriesTable.createdAt, cutoff),
     inArray(destinationDeliveriesTable.status, ["delivered", "dead"]),

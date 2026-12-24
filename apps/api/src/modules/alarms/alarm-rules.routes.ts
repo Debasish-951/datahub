@@ -1,7 +1,8 @@
 import { Router, type IRouter, type Request } from "express";
 import { respondInvalid } from "../../core/respond";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db, alarmRulesTable } from "@workspace/db";
+import { assetScope } from "../auth/project-access";
 import {
   CreateAlarmRuleBody, UpdateAlarmRuleBody,
   UpdateAlarmRuleParams, DeleteAlarmRuleParams,
@@ -16,6 +17,8 @@ import { logActivity } from "../audit/activity-log.routes";
 import { diffFields } from "../audit/audit-core";
 
 const router: IRouter = Router();
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SUPPORTED_ALARM_TYPES = new Set(["threshold", "rate_of_change"]);
 
 /**
  * Webhook URLs are shown only to people who can manage alarm rules.
@@ -51,7 +54,11 @@ function forClient<T extends { webhookUrl: string | null }>(req: Request, rule: 
 }
 
 router.get("/alarm-rules", async (req, res): Promise<void> => {
-  const rules = await db.select().from(alarmRulesTable).orderBy(alarmRulesTable.name);
+  const scope = await assetScope(req);
+  if (scope && scope.assetIds.size === 0) { res.json([]); return; }
+  const rules = scope
+    ? await db.select().from(alarmRulesTable).where(inArray(alarmRulesTable.assetId, [...scope.assetIds])).orderBy(alarmRulesTable.name)
+    : await db.select().from(alarmRulesTable).orderBy(alarmRulesTable.name);
   res.json(rules.map((r) => forClient(req, r)));
 });
 
@@ -59,6 +66,22 @@ router.post("/alarm-rules", async (req, res): Promise<void> => {
   const parsed = CreateAlarmRuleBody.safeParse(req.body);
   if (!parsed.success) { respondInvalid(req, res, parsed.error); return; }
   const body = req.body as Record<string, unknown>;
+
+  if (!SUPPORTED_ALARM_TYPES.has(parsed.data.alarmType)) {
+    res.status(400).json({
+      error: `Alarm type "${parsed.data.alarmType}" is not supported yet. Use "threshold" or "rate_of_change".`,
+      code: "unsupported_alarm_type",
+    });
+    return;
+  }
+  if (parsed.data.deadband != null && parsed.data.deadband < 0) {
+    res.status(400).json({ error: "deadband must be 0 or greater.", code: "invalid_deadband" });
+    return;
+  }
+  if ((parsed.data.onDelay != null && parsed.data.onDelay < 0) || (parsed.data.offDelay != null && parsed.data.offDelay < 0)) {
+    res.status(400).json({ error: "onDelay and offDelay must be 0 or greater.", code: "invalid_delay" });
+    return;
+  }
 
   // The server is what will call this address, so it is checked here rather than
   // only in the browser — see lib/outbound-url.ts for why that matters.
@@ -117,7 +140,25 @@ router.put("/alarm-rules/:id", async (req, res): Promise<void> => {
   // These define what the rule watches. They were accepted by the form but not
   // saved, so an edited rule kept evaluating its old condition.
   if (parsed.data.assetId !== undefined)            updateData.assetId = parsed.data.assetId;
-  if (parsed.data.alarmType !== undefined)          updateData.alarmType = parsed.data.alarmType;
+  if (parsed.data.alarmType !== undefined) {
+    if (!SUPPORTED_ALARM_TYPES.has(parsed.data.alarmType)) {
+      res.status(400).json({
+        error: `Alarm type "${parsed.data.alarmType}" is not supported yet. Use "threshold" or "rate_of_change".`,
+        code: "unsupported_alarm_type",
+      });
+      return;
+    }
+    updateData.alarmType = parsed.data.alarmType;
+  }
+  if (parsed.data.deadband !== undefined && parsed.data.deadband !== null && parsed.data.deadband < 0) {
+    res.status(400).json({ error: "deadband must be 0 or greater.", code: "invalid_deadband" });
+    return;
+  }
+  if ((parsed.data.onDelay !== undefined && parsed.data.onDelay !== null && parsed.data.onDelay < 0)
+    || (parsed.data.offDelay !== undefined && parsed.data.offDelay !== null && parsed.data.offDelay < 0)) {
+    res.status(400).json({ error: "onDelay and offDelay must be 0 or greater.", code: "invalid_delay" });
+    return;
+  }
   if (parsed.data.metric !== undefined)             updateData.metric = parsed.data.metric;
   if (parsed.data.operator !== undefined)           updateData.operator = parsed.data.operator;
   if (parsed.data.scanRate !== undefined)           updateData.scanRate = parsed.data.scanRate;
@@ -164,6 +205,7 @@ router.put("/alarm-rules/:id", async (req, res): Promise<void> => {
 
 router.post("/alarm-rules/:id/test-webhook", async (req, res): Promise<void> => {
   const { id } = req.params;
+  if (!id || !UUID_RE.test(id)) { res.status(400).json({ error: "Invalid rule id" }); return; }
   const [rule] = await db.select().from(alarmRulesTable).where(eq(alarmRulesTable.id, id)).limit(1);
   if (!rule) { res.status(404).json({ error: "Rule not found" }); return; }
   if (!rule.webhookUrl) { res.status(400).json({ error: "No webhook URL configured" }); return; }

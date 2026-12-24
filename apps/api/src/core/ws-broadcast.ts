@@ -279,6 +279,7 @@ const CHANNEL_PERMISSIONS: Record<string, string> = {
  */
 const CHANNEL_MODULES: Record<string, string> = {
   activity_log: "activity_log",
+  broker_status: "brokers",
 };
 
 /**
@@ -301,7 +302,7 @@ export function sendDecision(buffered: number, type: string): "send" | "skip" | 
 }
 
 export function broadcast(type: string, data: unknown, options: BroadcastOptions = {}): void {
-  if (!wss) return;
+  if (!wss || wss.clients.size === 0) return;
 
   const required = options.requirePermission ?? CHANNEL_PERMISSIONS[type];
   const requiredModule = options.requireModule ?? CHANNEL_MODULES[type];

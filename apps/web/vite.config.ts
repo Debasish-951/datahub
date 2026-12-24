@@ -165,19 +165,18 @@ function brandingPlugin(basePath: string, env: Record<string, string>): Plugin {
             return;
           }
           const fullPath = path.resolve(brandingDir, fileName);
-          if (!fullPath.startsWith(brandingDir + path.sep) || !fs.existsSync(fullPath)) {
-            res.statusCode = 404;
-            res.end("Not found");
+          const ext = path.extname(fileName).toLowerCase();
+          if (!Object.hasOwn(MIME_BY_EXT, ext) || !fullPath.startsWith(brandingDir + path.sep) || !fs.existsSync(fullPath)) {
+            res.status(404).end("Not found");
             return;
           }
-          const stat = fs.statSync(fullPath);
-          if (!stat.isFile()) {
-            res.statusCode = 404;
-            res.end("Not found");
+          const stat = fs.lstatSync(fullPath);
+          if (!stat.isFile() || stat.isSymbolicLink()) {
+            res.status(404).end("Not found");
             return;
           }
           res.statusCode = 200;
-          res.setHeader("Content-Type", MIME_BY_EXT[path.extname(fileName).toLowerCase()] ?? "application/octet-stream");
+          res.setHeader("Content-Type", MIME_BY_EXT[ext]);
           fs.createReadStream(fullPath).pipe(res);
           return;
         }
@@ -193,7 +192,8 @@ function brandingPlugin(basePath: string, env: Record<string, string>): Plugin {
       });
       if (!fs.existsSync(brandingDir)) return;
       for (const entry of fs.readdirSync(brandingDir, { withFileTypes: true })) {
-        if (!entry.isFile() || entry.name === "brand.json") continue;
+        if (!entry.isFile() || entry.isSymbolicLink() || entry.name === "brand.json") continue;
+        if (!Object.hasOwn(MIME_BY_EXT, path.extname(entry.name).toLowerCase())) continue;
         this.emitFile({
           type: "asset",
           fileName: `brand-assets/${entry.name}`,

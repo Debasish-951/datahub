@@ -18,7 +18,7 @@ import { z } from "zod";
  * it silently fails on the next encoding trick. An allow-list fails closed.
  *
  * The generated schemas are still the source of truth for the contract and are
- * never edited by hand (see CLAUDE.md). These compose ON TOP, in the validation
+ * never edited by hand (see CONTRIBUTING.md). These compose ON TOP, in the validation
  * middleware, where the constraint belongs.
  */
 

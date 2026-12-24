@@ -218,7 +218,7 @@ function ConnectorDialog({ connector, onClose, onSaved }: { connector: Connector
           {type === "sql" && (
             <div className="space-y-3">
               <div><Label className="text-xs">{t(connector?.hasSecret ? "Connection string (blank = keep)" : "Connection string")}</Label>
-                <Input className="h-8 font-mono" type="password" placeholder="postgres://reader:…@10.0.0.20:5432/historian" value={secret} onChange={(e) => setSecret(e.target.value)} /></div>
+                <Input className="h-8 font-mono" type="password" placeholder="postgres://reader@10.0.0.20:5432/historian" value={secret} onChange={(e) => setSecret(e.target.value)} /></div>
               <div><Label className="text-xs">{t("Query (SELECT only; $1 = last watermark)")}</Label>
                 <Textarea rows={4} className="font-mono text-xs" placeholder="SELECT tag AS device, ts, value FROM readings WHERE ts > COALESCE($1::timestamptz, now() - interval '5 minutes') ORDER BY ts LIMIT 1000"
                   value={cfg.query ?? ""} onChange={(e) => set("query", e.target.value)} /></div>

@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { respondInvalid } from "../../core/respond";
-import { eq } from "drizzle-orm";
-import { db, brokersTable } from "@workspace/db";
+import { eq, and, isNull } from "drizzle-orm";
+import { db, brokersTable, assetsTable } from "@workspace/db";
 import {
   CreateBrokerBody,
   UpdateBrokerBody,
@@ -108,10 +108,27 @@ router.post("/brokers", async (req, res): Promise<void> => {
   // Topic, client id, credentials and mapping rules used to be dropped here, and
   // the subscriber skips a broker without a topic, so an MQTT broker created in
   // the UI could never connect.
+  const rawProjectId = typeof (req.body as any)?.projectId === "string" ? (req.body as any).projectId.trim() : "";
+  let projectId: string | null = null;
+  if (rawProjectId) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawProjectId)) {
+      res.status(400).json({ error: "projectId must be a valid UUID.", code: "invalid_project_id" });
+      return;
+    }
+    const [proj] = await db.select({ id: assetsTable.id }).from(assetsTable)
+      .where(and(eq(assetsTable.id, rawProjectId), isNull(assetsTable.parentId)));
+    if (!proj) {
+      res.status(400).json({ error: "projectId does not match an existing project.", code: "project_not_found" });
+      return;
+    }
+    projectId = proj.id;
+  }
+
   const [broker] = await db
     .insert(brokersTable)
     .values({
       name: body.name,
+      projectId,
       type: body.type,
       endpoint: body.endpoint ?? null,
       tags: body.tags ?? [],
@@ -157,6 +174,20 @@ router.put("/brokers/:id", async (req, res): Promise<void> => {
     updateData.mqttPassword = body.mqttPassword ? encryptSecret(body.mqttPassword, MQTT_CREDENTIAL_AAD) : null;
   }
   if (body.mappingRules !== undefined) updateData.mappingRules = cleanRules(body.mappingRules);
+  if (Object.hasOwn(req.body ?? {}, "projectId")) {
+    const raw = (req.body as any).projectId;
+    if (raw === null || raw === "") {
+      updateData.projectId = null;
+    } else if (typeof raw === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw.trim())) {
+      const [proj] = await db.select({ id: assetsTable.id }).from(assetsTable)
+        .where(and(eq(assetsTable.id, raw.trim()), isNull(assetsTable.parentId)));
+      if (!proj) { res.status(400).json({ error: "projectId does not match an existing project.", code: "project_not_found" }); return; }
+      updateData.projectId = proj.id;
+    } else {
+      res.status(400).json({ error: "projectId must be a valid UUID or null.", code: "invalid_project_id" });
+      return;
+    }
+  }
 
   if (Object.keys(updateData).length === 0) {
     res.status(400).json({ error: "No changes were sent.", code: "no_changes" });

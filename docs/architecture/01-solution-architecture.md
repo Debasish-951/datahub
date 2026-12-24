@@ -19,7 +19,7 @@ Integrated Suite is a three-tier industrial IoT platform composed of a React SPA
 | **Real-time by default** | WebSocket server co-hosted with REST API; all telemetry ingest broadcasts events immediately |
 | **Fail-safe alarm delivery** | Webhook dispatch is non-blocking with 5 s timeout; failures are silent to avoid blocking ingest |
 | **Role-based least privilege** | UI enforces permissions per role; API enforces scope per machine client |
-| **Documentation as code** | All docs maintained alongside source; governed by `docs/governance.md` |
+| **Documentation as code** | All docs maintained alongside source; governed by `docs/governance/governance.md` |
 
 ---
 

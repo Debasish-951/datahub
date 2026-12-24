@@ -40,11 +40,11 @@
 | ADR-004: Frontend RBAC | `docs/adr/ADR-004-rbac-frontend.md` | High | ✅ Complete |
 | ADR-005: WebSocket Co-hosted | `docs/adr/ADR-005-websocket-cohosted.md` | High | ✅ Complete |
 | ADR-006: pnpm Monorepo | `docs/adr/ADR-006-pnpm-monorepo.md` | High | ✅ Complete |
-| Architecture Review Report | `docs/review/architecture-review-report.md` | High | ✅ Complete |
-| Technical Debt Register | `docs/review/technical-debt-register.md` | High | ✅ Complete |
-| Test Strategy | `docs/review/test-strategy.md` | Low | ✅ Complete |
-| Requirements Traceability | `docs/review/requirements-traceability.md` | High | ✅ Complete |
-| Documentation Governance | `docs/governance.md` | High | ✅ Complete |
+| Architecture Review Report | `docs/audits/review/architecture-review-report.md` | High | ✅ Complete |
+| Technical Debt Register | `docs/audits/review/technical-debt-register.md` | High | ✅ Complete |
+| Test Strategy | `docs/audits/review/test-strategy.md` | Low | ✅ Complete |
+| Requirements Traceability | `docs/audits/review/requirements-traceability.md` | High | ✅ Complete |
+| Documentation Governance | `docs/governance/governance.md` | High | ✅ Complete |
 | ADR-007: Cross-Platform Compat | `docs/adr/ADR-007-cross-platform-compatibility.md` | High | ✅ Complete |
 
 **Total documents:** 36
@@ -117,4 +117,4 @@ Update this file whenever:
 - An assumption is confirmed or disproven
 - Missing information is resolved
 
-See `docs/governance.md` for full governance rules.
+See `docs/governance/governance.md` for full governance rules.

@@ -146,19 +146,18 @@ Note also that pulling changes no longer triggers anything automatically: run
 
 ```
 apps/
-  api/               Express 5 REST + WebSocket API  (path /api, port 8080) — src/{core,modules,tests}
-  web/               React + Vite SPA                (path /, auto port) — src/{components,contexts,hooks,lib,modules}
-  mockup-sandbox/    UI prototyping sandbox
+  api/               Express 5 REST + WebSocket API + MCP server (port 8080) — src/{core,modules,mcp,tests}
+  web/               React 19 + Vite SPA (port 5173) — branding/ + src/{components,contexts,hooks,lib,modules}
 packages/
   api-spec/          OpenAPI 3.1 spec + Orval codegen config
   api-client-react/  Generated React Query hooks + fetch client
   api-zod/           Generated Zod schemas
-  db/                Drizzle ORM schema + migrations (PostgreSQL)
-tools/python/        CSV ingest & device assignment scripts
-scripts/             Utility, CI, and ops scripts
-docs/                Architecture, operations, API, security, and feature docs
-.agents/skills/      Progressive-disclosure AI module skills
+  db/                Drizzle ORM schema, migrations & CLI tools (PostgreSQL)
+tools/               Edge tools (Node-RED node, store-and-forward, Python helpers)
+scripts/             CI, secret scan, ops backups & exports (incl. audit-allowlist.json)
+docs/                Start at docs/README.md — architecture, features, ops, security, audits
 .env.example         Environment variable template
+CONTRIBUTING.md      Developer setup, commands & coding conventions
 pnpm-workspace.yaml  Workspace config, catalog pins, dependency overrides
 ```
 
@@ -173,7 +172,7 @@ The UI has a login page at `/login`, plus `/activate` and `/reset-password` for 
 - **Machine clients** (gateways, integrations) use API keys: `X-API-Key: <secret>` or `Authorization: Bearer <secret>`.
 - **RBAC is enforced by the API server** (`apps/api/src/core/middleware/authorize.ts`, deny by default). The frontend role guard mirrors the same rules for usability.
 - All settings are environment variables; see `.env.example` and [docs/security/auth-upgrade.md](docs/security/auth-upgrade.md).
-- Real logo: drop `web-synergies-logo.png` into `apps/web/public/`. Real hero photo: drop `hero.jpg` there and enable the photo block in `modules/auth/Login.tsx`.
+- White-label branding (company name, app name, logos, favicon, manifest): edit `apps/web/branding/` (`brand.json`, `logo-login.png`, `logo-sidebar.png`, `favicon.svg`) and rebuild Vite.
 
 ---
 
@@ -209,24 +208,28 @@ The UI has a login page at `/login`, plus `/activate` and `/reset-password` for 
 
 ## Documentation
 
-Full architecture, data, API, security, and operations documentation lives in [`docs/`](docs/).
+Full architecture, data, API, security, audits, and operations documentation lives in [`docs/`](docs/README.md).
 
 | Document | Purpose |
 |----------|---------|
+| [`docs/README.md`](docs/README.md) | Documentation index ("Start Here") |
 | [`docs/overview/project-overview.md`](docs/overview/project-overview.md) | Purpose, scope, personas, goals |
 | [`docs/architecture/01-solution-architecture.md`](docs/architecture/01-solution-architecture.md) | High-level design, technology choices |
 | [`docs/api/api-reference.md`](docs/api/api-reference.md) | Full endpoint reference |
 | [`docs/security/security-architecture.md`](docs/security/security-architecture.md) | Auth, RBAC, secrets, known gaps |
-| [`docs/review/architecture-review-report.md`](docs/review/architecture-review-report.md) | Strengths, risks, roadmap |
-| [`docs/DOCUMENTATION_STATUS.md`](docs/DOCUMENTATION_STATUS.md) | Coverage, confidence, gaps |
+| [`docs/audits/review/architecture-review-report.md`](docs/audits/review/architecture-review-report.md) | Strengths, risks, roadmap |
+| [`docs/audits/qa-2026-12/report.html`](docs/audits/qa-2026-12/report.html) | Interactive QA & security audit status |
+| [`docs/governance/DOCUMENTATION_STATUS.md`](docs/governance/DOCUMENTATION_STATUS.md) | Coverage, confidence, gaps |
 
 ---
 
 ## Contribution guide
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local setup, commands, and coding conventions.
 
 1. Branch from `main`.
 2. Follow existing TypeScript conventions (strict mode, avoid `any`).
 3. All new API routes require a matching entry in the OpenAPI spec — run codegen after.
 4. Run `pnpm run typecheck` before opening a pull request.
 5. Update the relevant `docs/` files for any API, schema, or behaviour changes.
-6. Documentation is treated as code — see [`docs/governance.md`](docs/governance.md).
+6. Documentation is treated as code — see [`docs/governance/governance.md`](docs/governance/governance.md).

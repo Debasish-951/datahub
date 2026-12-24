@@ -97,18 +97,21 @@ async function convert(c: pg.Client): Promise<void> {
   await c.query(`CREATE TABLE ${PARTS}.pdefault PARTITION OF public.telemetry_new DEFAULT`);
   log(`created ${months} monthly partitions and a default partition in ${PARTS}`);
 
-  // Mirror live changes while the history is copied.
+  // Mirror live changes (INSERT, UPDATE, DELETE) while the history is copied.
   await c.query(`CREATE OR REPLACE FUNCTION ${PARTS}.telemetry_mirror() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF TG_OP = 'INSERT' THEN
         INSERT INTO public.telemetry_new (${COLS}) VALUES (NEW.id, NEW.asset_id, NEW.project_id, NEW.device_id, NEW.metric, NEW.value, NEW.quality, NEW."timestamp") ON CONFLICT DO NOTHING;
+        RETURN NEW;
+      ELSIF TG_OP = 'UPDATE' THEN
+        UPDATE public.telemetry_new SET project_id = NEW.project_id, quality = NEW.quality, value = NEW.value WHERE id = NEW.id AND "timestamp" = NEW."timestamp";
         RETURN NEW;
       ELSE
         DELETE FROM public.telemetry_new WHERE id = OLD.id AND "timestamp" = OLD."timestamp";
         RETURN OLD;
       END IF;
     END $$`);
-  await c.query(`CREATE TRIGGER telemetry_mirror AFTER INSERT OR DELETE ON public.telemetry FOR EACH ROW EXECUTE FUNCTION ${PARTS}.telemetry_mirror()`);
+  await c.query(`CREATE TRIGGER telemetry_mirror AFTER INSERT OR UPDATE OR DELETE ON public.telemetry FOR EACH ROW EXECUTE FUNCTION ${PARTS}.telemetry_mirror()`);
   log("live readings are now copied as they arrive");
 
   await setState(c, { inProgress: true, startedAt, step: "copy" });
@@ -203,7 +206,7 @@ async function dropOld(c: pg.Client): Promise<void> {
   let n = 0;
   for (const t of ["telemetry_unpartitioned", "telemetry_partitioned_old"]) {
     if (await relkind(c, `${PARTS}.${t}`)) {
-      await c.query(`DROP TABLE ${PARTS}.${t} CASCADE`);
+      await c.query(`DROP TABLE ${PARTS}.${t}`);
       log(`dropped ${PARTS}.${t}`);
       n++;
     }

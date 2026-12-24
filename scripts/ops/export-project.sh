@@ -38,6 +38,8 @@ fi
 command -v psql >/dev/null 2>&1 || { echo "Error: psql is required but not installed." >&2; exit 1; }
 command -v gzip >/dev/null 2>&1 || { echo "Error: gzip is required but not installed." >&2; exit 1; }
 command -v tar  >/dev/null 2>&1 || { echo "Error: tar is required but not installed." >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo "Error: node is required but not installed." >&2; exit 1; }
+umask 077
 
 # Verify the UUID is a root project (parent_id IS NULL).
 PROJECT_NAME=$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 \
@@ -108,13 +110,13 @@ export_csv_gz "alarm_history" \
   "$SUBTREE_CTE SELECT ah.* FROM alarm_history ah JOIN tree t ON t.id = ah.asset_id ORDER BY ah.triggered_at DESC"
 
 export_csv_gz "telemetry_rollups_1h" \
-  "$SUBTREE_CTE SELECT r.* FROM telemetry_rollups r WHERE (r.project_id = '$PROJECT_ID'::uuid OR r.asset_id IN (SELECT id FROM tree)) $BUCKET_FILTER ORDER BY r.bucket ASC, r.asset_id ASC, r.metric ASC"
+  "$SUBTREE_CTE SELECT r.* FROM telemetry_rollups r JOIN tree t ON t.id = r.asset_id WHERE true $BUCKET_FILTER ORDER BY r.bucket ASC, r.asset_id ASC, r.metric ASC"
 
 export_csv_gz "telemetry_rollups_15m" \
-  "$SUBTREE_CTE SELECT r.* FROM telemetry_rollups_15m r WHERE (r.project_id = '$PROJECT_ID'::uuid OR r.asset_id IN (SELECT id FROM tree)) $BUCKET_FILTER ORDER BY r.bucket ASC, r.asset_id ASC, r.metric ASC"
+  "$SUBTREE_CTE SELECT r.* FROM telemetry_rollups_15m r JOIN tree t ON t.id = r.asset_id WHERE true $BUCKET_FILTER ORDER BY r.bucket ASC, r.asset_id ASC, r.metric ASC"
 
 export_csv_gz "telemetry_raw" \
-  "$SUBTREE_CTE SELECT tel.* FROM telemetry tel WHERE (tel.project_id = '$PROJECT_ID'::uuid OR tel.asset_id IN (SELECT id FROM tree)) $TIME_FILTER ORDER BY tel.\"timestamp\" ASC, tel.id ASC"
+  "$SUBTREE_CTE SELECT tel.* FROM telemetry tel JOIN tree t ON t.id = tel.asset_id WHERE true $TIME_FILTER ORDER BY tel.\"timestamp\" ASC, tel.id ASC"
 
 cat > "$WORK/manifest.json" <<EOF
 {
@@ -130,5 +132,7 @@ EOF
 (cd "$WORK" && (command -v sha256sum >/dev/null 2>&1 && sha256sum *.gz manifest.json || shasum -a 256 *.gz manifest.json) > SHA256SUMS)
 
 OUT_FILE="$OUT_DIR/project-${SAFE_SLUG}-${STAMP}.tar.gz"
-tar -czf "$OUT_FILE" -C "$WORK" .
+TMP_OUT="${OUT_FILE}.partial"
+tar -czf "$TMP_OUT" -C "$WORK" .
+mv "$TMP_OUT" "$OUT_FILE"
 echo "Done: $OUT_FILE"

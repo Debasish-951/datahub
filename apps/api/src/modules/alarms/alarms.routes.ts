@@ -1,7 +1,8 @@
 import { Router, type IRouter } from "express";
 import { respondInvalid } from "../../core/respond";
-import { eq, and, desc, gte, lte } from "drizzle-orm";
+import { eq, and, desc, gte, lte, inArray } from "drizzle-orm";
 import { db, alarmsTable, alarmHistoryTable } from "@workspace/db";
+import { assetScope } from "../auth/project-access";
 import {
   ListAlarmsQueryParams,
   AcknowledgeAlarmParams,
@@ -22,7 +23,12 @@ router.get("/alarms", async (req, res): Promise<void> => {
     return;
   }
 
+  const scope = await assetScope(req);
   const conditions = [];
+  if (scope) {
+    if (scope.assetIds.size === 0) { res.json([]); return; }
+    conditions.push(inArray(alarmsTable.assetId, [...scope.assetIds]));
+  }
   if (query.data.status) {
     conditions.push(eq(alarmsTable.status, query.data.status));
   }
@@ -54,11 +60,18 @@ router.post("/alarms/:id/acknowledge", async (req, res): Promise<void> => {
   // cleared alarm was put back to "acknowledged", which reopened it, and could
   // collide with the one-open-alarm-per-rule index (a 500).
   const now = new Date();
-  const [alarm] = await db
-    .update(alarmsTable)
-    .set({ status: "acknowledged", acknowledgedAt: now })
-    .where(and(eq(alarmsTable.id, params.data.id), eq(alarmsTable.status, "active")))
-    .returning();
+  const alarm = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(alarmsTable)
+      .set({ status: "acknowledged", acknowledgedAt: now })
+      .where(and(eq(alarmsTable.id, params.data.id), eq(alarmsTable.status, "active")))
+      .returning();
+    if (!updated) return null;
+    await tx.update(alarmHistoryTable)
+      .set({ status: "acknowledged", acknowledgedAt: now })
+      .where(and(eq(alarmHistoryTable.alarmId, updated.id), eq(alarmHistoryTable.status, "active")));
+    return updated;
+  });
 
   if (!alarm) {
     const [existing] = await db.select({ status: alarmsTable.status })
@@ -73,12 +86,6 @@ router.post("/alarms/:id/acknowledge", async (req, res): Promise<void> => {
     });
     return;
   }
-
-  // Keep the history record in step, so the Alarm History page does not go on
-  // showing an acknowledged alarm as unacknowledged.
-  await db.update(alarmHistoryTable)
-    .set({ status: "acknowledged", acknowledgedAt: now })
-    .where(and(eq(alarmHistoryTable.alarmId, alarm.id), eq(alarmHistoryTable.status, "active")));
 
   void logActivity("alarm.acknowledged", "alarm", alarm.id, alarm.name, null, req);
   emitLater("alarm.acknowledged", { assetId: alarm.assetId, payload: { alarmId: alarm.id, name: alarm.name, severity: alarm.severity, assetId: alarm.assetId, assetName: alarm.assetName, acknowledgedAt: now.toISOString(), by: req.principal?.user.username ?? req.apiClient?.name ?? null } });
@@ -113,26 +120,29 @@ router.post("/alarms/history/:id/acknowledge", async (req, res): Promise<void> =
 
   // Update history record status to acknowledged. Conditional on it still being
   // active, so two operators acknowledging at once cannot both succeed.
-  const [updated] = await db
-    .update(alarmHistoryTable)
-    .set({ status: "acknowledged", acknowledgedAt: now })
-    .where(and(eq(alarmHistoryTable.id, id), eq(alarmHistoryTable.status, "active")))
-    .returning();
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(alarmHistoryTable)
+      .set({ status: "acknowledged", acknowledgedAt: now })
+      .where(and(eq(alarmHistoryTable.id, id), eq(alarmHistoryTable.status, "active")))
+      .returning();
+    if (!row) return null;
+    await tx
+      .update(alarmsTable)
+      .set({ status: "acknowledged", acknowledgedAt: now })
+      .where(and(
+        eq(alarmsTable.id, historyRecord.alarmId),
+        eq(alarmsTable.status, "active"),
+      ));
+    return row;
+  });
   if (!updated) {
     res.status(409).json({ error: "Cannot acknowledge — the record is no longer active", code: "alarm_not_active" });
     return;
   }
 
-  // Also update the linked active alarm if it still exists and is active
-  await db
-    .update(alarmsTable)
-    .set({ status: "acknowledged", acknowledgedAt: now })
-    .where(and(
-      eq(alarmsTable.id, historyRecord.alarmId),
-      eq(alarmsTable.status, "active"),
-    ));
-
   void logActivity("alarm.acknowledged", "alarm", historyRecord.alarmId, historyRecord.name, "via alarm history", req);
+  emitLater("alarm.acknowledged", { assetId: historyRecord.assetId, payload: { alarmId: historyRecord.alarmId, name: historyRecord.name, severity: historyRecord.severity, assetId: historyRecord.assetId, assetName: historyRecord.assetName, acknowledgedAt: now.toISOString(), by: req.principal?.user.username ?? req.apiClient?.name ?? null } });
   broadcast("alarm", {
     event: "acknowledged",
     alarmId: historyRecord.alarmId,
@@ -151,7 +161,12 @@ router.get("/alarms/history", async (req, res): Promise<void> => {
     return;
   }
 
+  const scope = await assetScope(req);
   const conditions = [];
+  if (scope) {
+    if (scope.assetIds.size === 0) { res.json([]); return; }
+    conditions.push(inArray(alarmHistoryTable.assetId, [...scope.assetIds]));
+  }
   if (query.data.assetId) {
     conditions.push(eq(alarmHistoryTable.assetId, query.data.assetId));
   }

@@ -62,26 +62,24 @@ function toDate(unix: number): Date {
 
 /** How far ahead of the server clock a device timestamp may be before it is distrusted. */
 const MAX_CLOCK_AHEAD_MS = 5 * 60 * 1000;
+const MIN_VALID_CLOCK_MS = Date.UTC(2000, 0, 1);
 
-/**
- * Read a device clock field. Accepts epoch seconds or milliseconds (number or
- * numeric string) and ISO-like strings, including "2025-11-14 05:11:40.418-05:30".
- * Returns undefined for anything unusable, and for a time more than five minutes
- * in the future, so the caller falls back to server time.
- *
- * A number used to reach `raw.replace` and throw outside any try block, which
- * turned every reading from an epoch-clock device into a 500 (HTTP) or a dropped
- * message (MQTT). A future-dated reading would also stay "latest" for ever and
- * make the next real reading look out of order.
- */
 export function parseClock(v: unknown): Date | undefined {
   let d: Date | undefined;
   if (typeof v === "number" && Number.isFinite(v)) d = toDate(v);
   else if (typeof v === "string" && v.trim()) {
     const s = v.trim();
-    d = /^\d+(\.\d+)?$/.test(s) ? toDate(Number(s)) : new Date(s.replace(" ", "T"));
+    if (/^\d+(\.\d+)?$/.test(s)) {
+      d = toDate(Number(s));
+    } else {
+      let iso = s.replace(" ", "T");
+      // Treat naive ISO strings without an explicit timezone offset as UTC (QA-HIGH-13).
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(iso)) iso += "Z";
+      d = new Date(iso);
+    }
   }
   if (!d || Number.isNaN(d.getTime())) return undefined;
+  if (d.getTime() < MIN_VALID_CLOCK_MS) return undefined;
   if (d.getTime() > Date.now() + MAX_CLOCK_AHEAD_MS) return undefined;
   return d;
 }
@@ -179,8 +177,8 @@ function deepFlatten(v: unknown, prefix: string, out: Record<string, unknown>, s
           : String(i);
       deepFlatten(item, prefix ? `${prefix}.${label}` : label, out, skipStructural);
     });
-  } else if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") {
-    if (prefix) out[prefix] = v;
+  } else if (v === null || typeof v === "number" || typeof v === "string" || typeof v === "boolean") {
+    if (prefix) out[prefix] = (typeof v === "number" && !Number.isFinite(v)) ? null : v;
   }
 }
 
@@ -199,8 +197,7 @@ export function extractMachineRecords(body: unknown): { deviceId: string; timest
             if (k === "deviceId" || k === "machine" || ENVELOPE_FIELDS.has(k)) continue;
             if (val != null && typeof val !== "object") metrics[k] = val;
           }
-          let ts: Date | undefined;
-          if (typeof o.timestamp === "string") { const d = new Date((o.timestamp as string).replace(" ", "T")); if (!isNaN(d.getTime())) ts = d; }
+          const ts = parseClock(o.timestampUnix ?? o.timestamp);
           recs.push({ deviceId: o.deviceId as string, timestamp: ts, metrics });
         } else walk(item);
       }
@@ -351,9 +348,15 @@ export function toNum(v: unknown): number | null {
   return null;
 }
 
-/** A reading that carries no value at all. Stored, but marked quality "bad". */
+/** A reading that carries no valid value. Stored, but marked quality "bad". */
 export function isBlankReading(v: unknown): boolean {
-  return v === null || v === undefined || (typeof v === "string" && v.trim() === "");
+  if (v === null || v === undefined) return true;
+  if (typeof v === "number") return !Number.isFinite(v);
+  if (typeof v === "string") {
+    const s = v.trim();
+    return s === "" || s === "NaN" || s === "Infinity" || s === "-Infinity";
+  }
+  return false;
 }
 
 // ── Operator evaluation ───────────────────────────────────────────────────────
@@ -726,14 +729,16 @@ async function evaluateRuntimeAttributes(allAttrs: AttrRow[], ts: Date): Promise
   const runtime = allAttrs.filter((a) => a.type === "runtime" && a.expression);
   if (runtime.length === 0) return;
 
-  const vars: Record<string, number> = {};
+  const vars: Record<string, number> = Object.create(null);
   for (const attr of allAttrs) {
     // Blank values are not variables: they used to become 0.
     const num = toNum(attr.value);
     if (num !== null) {
       vars[attr.name] = num;
-      vars[attr.name.replace(/\s+/g, "_")] = num;
-      vars[attr.name.replace(/[^a-zA-Z0-9_]/g, "_")] = num;
+      const safeWs = attr.name.replace(/\s+/g, "_");
+      if (!(safeWs in vars)) vars[safeWs] = num;
+      const safeId = attr.name.replace(/[^a-zA-Z0-9_]/g, "_");
+      if (!(safeId in vars)) vars[safeId] = num;
     }
   }
   const orderedRuntime = [...runtime].sort((a, b) => a.id.localeCompare(b.id));
@@ -748,6 +753,7 @@ async function evaluateRuntimeAttributes(allAttrs: AttrRow[], ts: Date): Promise
         quality = CASE WHEN v.ok THEN 'good' ELSE 'bad' END
     FROM (VALUES ${sql.join(rows, sql`, `)}) AS v(id, val, ok)
     WHERE a.id = v.id
+      AND (a."timestamp" IS NULL OR a."timestamp" <= ${ts})
   `));
 }
 
@@ -814,12 +820,18 @@ export async function processNormalised(
     if (first?.name) assetName = first.name;
     if (first?.maintenanceMode) isInMaintenance = true;
   } else {
-    const [asset] = await db.select({ id: assetsTable.id, name: assetsTable.name, maintenanceMode: assetsTable.maintenanceMode }).from(assetsTable).where(eq(assetsTable.id, assetId));
+    if (!UUID_RE.test(assetId)) {
+      return { recordsWritten: 0, assetId: null, assetName, alarmEvents: [], claimantIds: [] as string[], outOfScope: false };
+    }
+    const [asset] = await db.select({ id: assetsTable.id, name: assetsTable.name, identifier: assetsTable.identifier, maintenanceMode: assetsTable.maintenanceMode })
+      .from(assetsTable).where(eq(assetsTable.id, assetId));
     if (!asset) {
-      // An unknown asset id used to be written anyway, leaving telemetry that
-      // belongs to no asset.
       assetId = null;
     } else if (scope && !scope.has(asset.id)) {
+      assetId = null;
+      outOfScope = true;
+    } else if (emitBroadcast && asset.identifier && asset.identifier !== n.deviceId) {
+      // External assetId hints must match the payload's deviceId (prevents spoofing device_id labels, QA-HIGH-02).
       assetId = null;
       outOfScope = true;
     } else {
@@ -1256,7 +1268,11 @@ router.post(["/ingest/payload", "/ingest/k/:clientId/payload", "/ingest/e/:token
     });
     return;
   }
-  const assetIdHint = typeof body.assetId === "string" ? body.assetId : undefined;
+  if (typeof body.assetId === "string" && body.assetId.trim() && !UUID_RE.test(body.assetId.trim())) {
+    res.status(400).json({ error: "Invalid assetId: must be a UUID.", code: "invalid_asset_id" });
+    return;
+  }
+  const assetIdHint = typeof body.assetId === "string" && body.assetId.trim() ? body.assetId.trim() : undefined;
   // 1) Attribute the whole flattened tree to the root device owner (identifier ==
   //    payload deviceId). By-Asset dashboards read these dotted keys and filter by name.
   const result = await processNormalised(normalised, assetIdHint, true, scope);

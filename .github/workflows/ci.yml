@@ -62,7 +62,7 @@ jobs:
       - name: Unit tests
         run: pnpm --filter @workspace/api-server run test
 
-      # Not covered by the root typecheck script — see the note in CLAUDE.md.
+      # Not covered by the root typecheck script — see the note in CONTRIBUTING.md.
       - name: Typecheck artifacts
         run: |
           pnpm --filter @workspace/api-server run typecheck

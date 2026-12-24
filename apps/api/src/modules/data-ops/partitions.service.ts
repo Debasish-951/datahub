@@ -38,7 +38,10 @@ export function parseBound(expr: string): { from: Date | null; to: Date | null; 
   if (/DEFAULT/i.test(expr)) return { from: null, to: null, isDefault: true };
   const m = expr.match(/FROM \('([^']+)'\) TO \('([^']+)'\)/i);
   if (!m) return { from: null, to: null, isDefault: false };
-  return { from: new Date(m[1]), to: new Date(m[2]), isDefault: false };
+  const from = new Date(m[1]);
+  const to = new Date(m[2]);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return { from: null, to: null, isDefault: false };
+  return { from, to, isDefault: false };
 }
 
 export async function listPartitions(): Promise<PartitionInfo[]> {
@@ -75,6 +78,16 @@ export async function ensureFuturePartitions(): Promise<string[]> {
       } catch (err) {
         // Usually rows for that month already sit in the default partition.
         logger.warn({ err, partition: name }, "Could not create telemetry partition");
+        await pool.query(
+          `INSERT INTO system_alerts (kind, severity, title, message, dedupe_key)
+           VALUES ('partition_create_failed', 'warning', $1, $2, $3)
+           ON CONFLICT (dedupe_key) DO NOTHING`,
+          [
+            `Partition ${name} could not be created`,
+            `Rows for ${name} may be sitting in ${PART_SCHEMA}.pdefault. ${err instanceof Error ? err.message : String(err)}`,
+            `partition:${name}`,
+          ],
+        ).catch(() => {});
       }
     }
     m = next;
@@ -92,12 +105,25 @@ export async function dropExpiredPartitions(safeBefore: Date, holdsTouch: (from:
   if (!(await isPartitioned())) return [];
   const dropped: Array<{ name: string; estRows: number }> = [];
   for (const p of await listPartitions()) {
-    if (p.isDefault || !p.from || !p.to) continue;
+    if (p.isDefault || !p.from || !p.to || Number.isNaN(p.from.getTime()) || Number.isNaN(p.to.getTime())) continue;
     if (p.to > safeBefore) continue;
+    // Re-check holds & conversion state right before DROP TABLE (QA-HIGH-11).
     if (holdsTouch(p.from, p.to)) continue;
-    // Exact count for the record; the partition is old and no longer written to.
-    const c = await pool.query<{ n: string }>(`SELECT count(*)::bigint AS n FROM ${PART_SCHEMA}.${p.name}`);
-    await pool.query(`DROP TABLE ${PART_SCHEMA}.${p.name}`);
+    if ((await conversionState()).inProgress) break;
+    const c = await pool.query<{ n: string }>(`SELECT count(*)::bigint AS n FROM ${PART_SCHEMA}."${p.name}"`);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL lock_timeout = '10s'");
+      await client.query(`DROP TABLE ${PART_SCHEMA}."${p.name}"`);
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      logger.warn({ err, partition: p.name }, "Skipped dropping expired partition");
+      continue;
+    } finally {
+      client.release();
+    }
     dropped.push({ name: p.name, estRows: Number(c.rows[0]?.n ?? 0) });
     logger.info({ partition: p.name, rows: c.rows[0]?.n }, "Dropped expired telemetry partition");
   }

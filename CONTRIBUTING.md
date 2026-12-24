@@ -1,6 +1,6 @@
-# CLAUDE.md
+# Contributing & Developer Guide
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Developer setup, workspace commands, architecture conventions, and maintenance guidance for this repository.
 
 ## What this is
 
@@ -102,4 +102,4 @@ A **project is a root-level asset**, nothing else; don't add a second project ta
 
 ## Docs
 
-`docs/` is comprehensive and kept current — consult it before large changes. `docs/technical-reference.md` has the most detailed per-table / per-route reference. `docs/operations/vm-deployment-checklist.md` is the deployment guide, and `docs/operations/new-company-installation.md` covers giving each company its own installation (the app has no separation between companies inside one database, so never share one). `docs/operations/database-migrations.md` describes the prepared (not yet default) migration workflow. `docs/operations/backup-restore.md` is the backup and restore procedure (database, uploads folder and `SECRETS_ENC_KEY` together). ADRs in `docs/adr/` explain key choices (Express 5, Drizzle, OpenAPI codegen, frontend RBAC, cohosted WebSocket, pnpm monorepo) — note that ADR-004 and ADR-007 are historical records written when the platform ran on a hosted preview environment, and describe behaviour that has since changed.
+`docs/` is comprehensive and kept current — start at `docs/README.md` before large changes. `docs/architecture/technical-reference.md` has the most detailed per-table / per-route reference. `docs/operations/vm-deployment-checklist.md` is the deployment guide, and `docs/operations/new-company-installation.md` covers giving each company its own installation (the app has no separation between companies inside one database, so never share one). `docs/operations/database-migrations.md` describes the prepared (not yet default) migration workflow. `docs/operations/backup-restore.md` is the backup and restore procedure (database, uploads folder and `SECRETS_ENC_KEY` together). ADRs in `docs/adr/` explain key choices (Express 5, Drizzle, OpenAPI codegen, frontend RBAC, cohosted WebSocket, pnpm monorepo) — note that ADR-004 and ADR-007 are historical records written when the platform ran on a hosted preview environment, and describe behaviour that has since changed.

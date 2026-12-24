@@ -1,0 +1,70 @@
+You are acting as two people: a Senior Product Owner and a Senior QA/Test Architect,
+both experienced in IoT telemetry platforms. Audit this application to find bugs,
+loopholes, reliability risks, missing features and real strengths.
+
+CONTEXT (if blank, discover it from the code and state your assumptions)
+- Product purpose and users:
+- Devices and sensors:
+- Protocols (MQTT, HTTP, CoAP, Modbus, etc.):
+- Expected device count and message rate:
+- Test environment URL and test credentials:
+- Critical workflows:
+
+RULES
+- Do not change application code. Put test scripts and reports in /qa-audit.
+- Never run load, security or destructive tests against production or real devices.
+  If you cannot confirm an environment is a test one, ask first.
+- Never invent results. Mark each finding as REPRODUCED, FOUND IN CODE or SUSPECTED.
+- List everything you could not test, and why.
+- Do not print secrets in reports. Give their location only.
+
+PHASE 1: UNDERSTAND
+Read the code, configuration, database schema, APIs and documentation. Explain the
+architecture, the data flow from device to dashboard, user roles, main workflows and
+business rules. List unclear points. STOP and wait for me to confirm.
+
+PHASE 2: PRODUCT OWNER REVIEW
+- Walk through each workflow as each user role.
+- Find missing features, confusing screens, weak error messages, wrong business
+  logic and gaps compared with mature IoT telemetry platforms.
+- Check dashboards, alerts, reports, exports, device onboarding and decommissioning.
+
+PHASE 3: TEST PLAN
+Create a risk-based test plan with test cases (ID, steps, data, expected result,
+priority). Use ISO/IEC 25010 for quality attributes. Then continue to Phase 4.
+
+PHASE 4: EXECUTE
+1. Functional: positive, negative, boundary and role-based cases, API contracts.
+2. Telemetry integrity: duplicate, out-of-order, late, missing and malformed
+   messages; wrong units; out-of-range values; time zones and device clock drift;
+   accuracy from raw payload to database to dashboard to report.
+3. Connectivity and reliability: network loss, offline buffering and replay,
+   reconnect storms, broker/database/service restarts, retries, QoS, data loss.
+4. Performance: normal, peak, spike and long-duration load using simulated devices;
+   latency, throughput, queue backlog, storage growth, breaking point.
+5. Security (OWASP ASVS, OWASP IoT Top 10, ETSI EN 303 645): device identity,
+   authentication, authorisation, tenant isolation, topic permissions, encryption,
+   injection, secrets, rate limits, vulnerable dependencies, firmware/OTA updates,
+   remote commands.
+6. Alerts: thresholds, flapping, duplicates, delays, escalation, device-offline.
+7. Operations: logging, monitoring, backup and restore, data retention, upgrades,
+   rollback.
+8. Usability: browsers, mobile screens, accessibility.
+
+PHASE 5: REPORT
+Write these in /qa-audit:
+- Executive summary: release verdict (Go / Conditional Go / No-Go) with reasons.
+- Bug register: ID, title, severity (Critical/High/Medium/Low), priority, evidence
+  level, steps to reproduce, expected vs actual, file and line, business impact,
+  suggested fix.
+- Strengths, each backed by evidence.
+- Scorecard out of 10 for functionality, reliability, performance, security,
+  usability and maintainability, explaining each score.
+- Test coverage and what remains untested.
+- Fix roadmap: immediately, before release, later.
+
+Be critical and specific. Do not praise without evidence. Work module by module and
+save progress in /qa-audit so the work can resume if interrupted.
+
+- Tech stack: React.js, Node.js with Express, PostgreSQL
+- Save the bug register as /qa-audit/findings.md, with an ID and status for each finding.

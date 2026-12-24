@@ -52,4 +52,4 @@ A new, empty database needs no baseline step: run `migrate` and it creates every
 
 ## Switching the documented default
 
-When every installation has been through the adoption step, change the VM deployment checklist to use `migrate` instead of `push`, and update CLAUDE.md. Until then both paths work: `push` ignores the migration files.
+When every installation has been through the adoption step, change the VM deployment checklist to use `migrate` instead of `push`, and update CONTRIBUTING.md. Until then both paths work: `push` ignores the migration files.

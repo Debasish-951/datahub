@@ -27,7 +27,7 @@ const HOUR = 3_600_000;
 const SLICE_MS = 6 * HOUR;
 /** Readings up to this late are still counted. Pruning keeps this much raw data behind the watermark. */
 export const LATE_WINDOW_MS = 6 * HOUR;
-const NUMERIC = "'^-?[0-9]+(\\.[0-9]+)?$'";
+const NUMERIC = "'^-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?$'";
 
 export interface Tier { key: "hour" | "m15"; table: string; stepSec: number; stateKey: string; label: string }
 export const TIERS: Tier[] = [
@@ -76,7 +76,15 @@ export async function getRollupState(tier: Tier = HOUR_TIER): Promise<RollupStat
 async function saveState(tier: Tier, s: RollupState): Promise<void> {
   await pool.query(
     `INSERT INTO job_state (key, value, updated_at) VALUES ($1, $2, now())
-     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+     ON CONFLICT (key) DO UPDATE SET
+       value = jsonb_build_object(
+         'watermark', GREATEST(
+           COALESCE((job_state.value->>'watermark')::timestamptz, '-infinity'::timestamptz),
+           COALESCE((EXCLUDED.value->>'watermark')::timestamptz, '-infinity'::timestamptz)
+         ),
+         'startedFrom', COALESCE(job_state.value->>'startedFrom', EXCLUDED.value->>'startedFrom')
+       ),
+       updated_at = now()`,
     [tier.stateKey, JSON.stringify({ watermark: s.watermark?.toISOString(), startedFrom: s.startedFrom?.toISOString() })],
   );
 }
@@ -127,7 +135,9 @@ export async function summarise(tier: Tier, from: Date, to: Date, opts: { force?
     await client.query("SET LOCAL statement_timeout = 300000");
     r = await client.query(`
     INSERT INTO ${tier.table} (asset_id, project_id, metric, bucket, "rows", n, sum, min, max)
-    SELECT asset_id, MAX(project_id::text)::uuid, metric, ${bucketSql(tier.stepSec)},
+    SELECT asset_id,
+           (ARRAY_AGG(project_id ORDER BY "timestamp" DESC) FILTER (WHERE project_id IS NOT NULL))[1],
+           metric, ${bucketSql(tier.stepSec)},
            COUNT(*)::int,
            (COUNT(*) FILTER (WHERE value::text ~ ${NUMERIC}))::int,
            SUM(CASE WHEN value::text ~ ${NUMERIC} THEN (value::text)::float8 END),
@@ -189,7 +199,7 @@ async function runTier(tier: Tier): Promise<number> {
   const state = await getRollupState(tier);
   const end = floorStep(new Date(), tier.stepSec);
   if (!state.watermark) {
-    const first = await pool.query<{ ts: Date | null }>(`SELECT min("timestamp") AS ts FROM telemetry`);
+    const first = await pool.query<{ ts: Date | null }>(`SELECT min("timestamp") AS ts FROM telemetry WHERE "timestamp" >= '2000-01-01T00:00:00Z'`);
     const ts = first.rows[0]?.ts;
     if (!ts) return 0;
     state.watermark = floorHour(new Date(ts));

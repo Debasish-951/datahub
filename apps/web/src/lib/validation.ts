@@ -17,7 +17,7 @@
  * ── Keeping the two sides in step ────────────────────────────────────────────
  *
  * The limits below are deliberately written as a single exported table that
- * mirrors `artifacts/api-server/src/lib/validation.ts`. Two copies of a rule
+ * mirrors `apps/api/src/core/validation.ts`. Two copies of a rule
  * will eventually disagree; the failure mode is chosen so that when they do,
  * the CLIENT is the stricter one — a value the browser accepts but the server
  * rejects is a confusing error, while a value the browser rejects and the
@@ -112,6 +112,9 @@ export function validateUrl(value: string, label = "URL", required = true): Fiel
   const t = value.trim();
   if (!t) return required ? `${label} is required.` : null;
   if (t.length > LIMITS.url) return `${label} must be ${LIMITS.url} characters or fewer.`;
+  if (CONTROL_CHARS.test(t) || BIDI_AND_INVISIBLE.test(t)) {
+    return `${label} contains characters that are not allowed.`;
+  }
   let parsed: URL;
   try {
     parsed = new URL(t);
@@ -140,8 +143,11 @@ export function validateUrl(value: string, label = "URL", required = true): Fiel
  */
 export function safeHref(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
+  const v = value.trim();
+  if (!v || v.includes("\\") || CONTROL_CHARS.test(v)) return undefined;
   try {
-    const parsed = new URL(value, window.location.origin);
+    const parsed = new URL(v, window.location.origin);
+    if (v.startsWith("/") && parsed.origin !== window.location.origin) return undefined;
     return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : undefined;
   } catch {
     return undefined;
@@ -149,16 +155,26 @@ export function safeHref(value: string | null | undefined): string | undefined {
 }
 
 const SAFE_RASTER_DATA = /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
+const MAX_DATA_IMAGE_URI_LEN = 512 * 1024;
 
 /**
  * Validate user-supplied image URLs (Media Library, image widgets, classic twins).
- * Allows relative paths (`/...`), `http:`/`https:` URLs, and base64 raster images.
+ * Allows same-origin relative paths (`/...`, rejecting `//` and backslashes),
+ * `http:`/`https:` URLs, and bounded base64 raster images (max 512 KiB).
  */
 export function isSafeImageUrl(value: string): boolean {
   const v = value.trim();
-  if (!v) return false;
-  if (v.startsWith("/") && !v.startsWith("//")) return true;
-  if (SAFE_RASTER_DATA.test(v)) return true;
+  if (!v || v.includes("\\") || CONTROL_CHARS.test(v)) return false;
+  if (v.startsWith("/")) {
+    if (v.startsWith("//")) return false;
+    try {
+      const origin = typeof window !== "undefined" ? window.location.origin : "https://local.invalid";
+      return new URL(v, origin).origin === origin;
+    } catch {
+      return false;
+    }
+  }
+  if (SAFE_RASTER_DATA.test(v)) return v.length <= MAX_DATA_IMAGE_URI_LEN;
   try {
     const parsed = new URL(v);
     return parsed.protocol === "http:" || parsed.protocol === "https:";
@@ -227,7 +243,7 @@ export async function readFieldErrors(res: Response): Promise<Record<string, str
 
   const map: Record<string, string> = {};
   for (const e of body.errors) {
-    if (typeof e?.field === "string" && typeof e?.message === "string" && !(e.field in map)) {
+    if (typeof e?.field === "string" && typeof e?.message === "string" && !Object.hasOwn(map, e.field)) {
       map[e.field] = e.message;
     }
   }
@@ -263,20 +279,22 @@ export async function describeApiError(res: Response): Promise<ApiErrorInfo> {
     /* not JSON — fall through to the status-based message */
   }
 
-  const fields = Array.isArray(body.errors) && body.errors.length > 0
-    ? Object.fromEntries(
-        body.errors
-          .filter((e) => typeof e?.field === "string" && typeof e?.message === "string")
-          .map((e) => [e.field, e.message]),
-      )
-    : null;
+  const fields: Record<string, string> = {};
+  if (Array.isArray(body.errors)) {
+    for (const e of body.errors) {
+      if (typeof e?.field === "string" && typeof e?.message === "string" && !Object.hasOwn(fields, e.field)) {
+        fields[e.field] = e.message;
+      }
+    }
+  }
+  const hasFields = Object.keys(fields).length > 0;
 
   return {
     message: body.error ?? `The request failed (${res.status}).`,
     // Read from the header too: a response with no body at all still carries it.
     correlationId: body.correlationId ?? res.headers.get("X-Correlation-Id"),
     status: res.status,
-    fields,
+    fields: hasFields ? fields : null,
   };
 }
 

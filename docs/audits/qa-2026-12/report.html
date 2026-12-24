@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nexus-IoT / DataHub — QA Remediation Status</title>
+<style>
+  :root {
+    --bg: #0b1120; --surface: #11192c; --surface-2: #17223a; --border: #243352;
+    --text: #e6edf7; --muted: #8ea0bd;
+    --crit: #ef4444; --crit-bg: rgba(239,68,68,.14);
+    --high: #f97316; --high-bg: rgba(249,115,22,.14);
+    --med: #eab308; --med-bg: rgba(234,179,8,.14);
+    --low: #38bdf8; --low-bg: rgba(56,189,248,.14);
+    --ok: #22c55e; --ok-bg: rgba(34,197,94,.16);
+    --accent: #60a5fa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 28px 20px 64px; }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
+    gap: 16px; border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 24px;
+  }
+  h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.02em; }
+  .subtitle { color: var(--muted); font-size: 13px; }
+  .verdict {
+    background: var(--ok-bg); border: 1px solid rgba(34,197,94,.45);
+    color: #86efac; padding: 10px 16px; border-radius: 10px; font-weight: 700; font-size: 13px;
+    text-align: right;
+  }
+  .verdict small { display: block; font-weight: 400; color: #bbf7d0; margin-top: 2px; font-size: 11px; }
+  .grid { display: grid; gap: 14px; }
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 24px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .kpi-val { font-size: 28px; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .c-crit { color: var(--crit); } .c-high { color: var(--high); }
+  .c-med { color: var(--med); } .c-low { color: var(--low); } .c-ok { color: var(--ok); }
+  .progress-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 20px; }
+  .progress-bar { height: 14px; border-radius: 999px; background: var(--surface-2); overflow: hidden; display: flex; margin-top: 10px; }
+  .progress-bar > .seg-fixed { background: var(--ok); }
+  .progress-bar > .seg-partial { background: var(--med); }
+  .progress-bar > .seg-open { background: #475569; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: center; }
+  input[type="search"], select {
+    background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    padding: 8px 12px; border-radius: 8px; font-size: 13px;
+  }
+  input[type="search"] { flex: 1; min-width: 240px; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--surface-2); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); position: sticky; top: 0; }
+  tr:last-child td { border-bottom: none; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: #bfdbfe; background: rgba(96,165,250,.1); padding: 1px 5px; border-radius: 4px; }
+  .badge { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+  .b-Critical { background: var(--crit-bg); color: #fca5a5; }
+  .b-High { background: var(--high-bg); color: #fdba74; }
+  .b-Medium { background: var(--med-bg); color: #fde047; }
+  .b-Low, .b-Info { background: var(--low-bg); color: #7dd3fc; }
+  .s-Fixed { background: var(--ok-bg); color: #86efac; border: 1px solid rgba(34,197,94,.4); }
+  .s-Partial { background: var(--med-bg); color: #fde047; border: 1px solid rgba(234,179,8,.4); }
+  .s-Open { background: rgba(148,163,184,.16); color: #cbd5e1; border: 1px solid rgba(148,163,184,.3); }
+  .two-col { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 20px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  ul.clean { margin: 0; padding-left: 18px; font-size: 13px; }
+  ul.clean li { margin-bottom: 6px; }
+  .pill-count { font-size: 12px; color: var(--muted); margin-left: auto; }
+  footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Nexus-IoT / DataHub — QA Remediation Status</h1>
+      <div class="subtitle">Updated 2026-12-24 after applying fixes &amp; running full verification suite (zero source secrets, 152/152 tests passing)</div>
+    </div>
+    <div class="verdict">
+      CONDITIONAL GO · CRITICALS RESOLVED
+      <small>Both Critical items fixed · Remaining P1/P2 follow-ups &amp; live DB drills listed below</small>
+    </div>
+  </header>
+
+  <div class="grid kpis">
+    <div class="card"><div class="kpi-label">Critical Fixed</div><div class="kpi-val c-ok">2 / 2</div></div>
+    <div class="card"><div class="kpi-label">Fixed-Verified</div><div class="kpi-val c-ok" id="kpiFixed">—</div></div>
+    <div class="card"><div class="kpi-label">Partial / Needs Env</div><div class="kpi-val c-med" id="kpiPartial">—</div></div>
+    <div class="card"><div class="kpi-label">Open (Follow-Up)</div><div class="kpi-val c-low" id="kpiOpen">—</div></div>
+    <div class="card"><div class="kpi-label">API Tests</div><div class="kpi-val c-ok">152/152</div></div>
+    <div class="card"><div class="kpi-label">Secret Scan</div><div class="kpi-val c-ok">PASS (0)</div></div>
+  </div>
+
+  <div class="progress-wrap">
+    <div style="display:flex;justify-content:space-between;font-size:13px;">
+      <strong>Overall Remediation Progress (61 Findings)</strong>
+      <span id="pctLabel" style="color:var(--ok);font-weight:700;"></span>
+    </div>
+    <div class="progress-bar" id="pbar"></div>
+    <div class="legend" id="plegend"></div>
+  </div>
+
+  <div class="grid two-col">
+    <div class="card">
+      <h2>Verification Suite (All Green)</h2>
+      <ul class="clean">
+        <li><span class="badge s-Fixed">PASS</span> <code>node scripts/scan-secrets.mjs</code> — <strong>0 credentials found</strong> (was 15 hits)</li>
+        <li><span class="badge s-Fixed">PASS</span> <code>pnpm run typecheck</code> — libs + <code>apps/api</code> + <code>apps/web</code></li>
+        <li><span class="badge s-Fixed">PASS</span> <code>pnpm --filter @workspace/api-server run build</code> — <strong>144 ms</strong></li>
+        <li><span class="badge s-Fixed">PASS</span> <code>pnpm --filter @workspace/api-server run test</code> — <strong>152 / 152 passed, 0 failed</strong></li>
+        <li><span class="badge s-Fixed">PASS</span> <code>pnpm --filter ./apps/web run build</code> — <strong>4.20 s</strong></li>
+        <li><span class="badge s-Fixed">PASS</span> <code>bash -n scripts/ops/{export-project,nexus-backup}.sh</code></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>Action Needed On Your Live Server</h2>
+      <ul class="clean">
+        <li>Run migrations <code>0003</code> &amp; <code>0004</code>: <code>pnpm --filter @workspace/db run migrate</code> (adds <code>project_id</code> on telemetry/rollups and <code>project_id</code> on <code>brokers</code>).</li>
+        <li>Backfill existing telemetry rows: <code>pnpm --filter @workspace/db run backfill-project-id -- --yes</code>.</li>
+        <li>Assign a project to each MQTT broker in DB / API so <code>QA-CRIT-01</code> scoping applies.</li>
+        <li>Review/renew <code>audit-allowlist.json</code> (expired <code>2026-12-10</code>) or plan the <strong>Zod 4</strong> upgrade (<code>QA-HIGH-19</code>).</li>
+        <li>Run online <code>pnpm audit</code> &amp; live staging DB/MQTT smoke tests before production cutover.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="controls">
+    <input type="search" id="search" placeholder="Search by ID, title, status, or file..." />
+    <select id="statusFilter">
+      <option value="ALL">All statuses</option>
+      <option value="Fixed">Fixed-Verified</option>
+      <option value="Partial">Partial / Needs Env</option>
+      <option value="Open">Open (Follow-Up)</option>
+    </select>
+    <select id="sevFilter">
+      <option value="ALL">All severities</option>
+      <option value="Critical">Critical (2)</option>
+      <option value="High">High (19)</option>
+      <option value="Medium">Medium (27)</option>
+      <option value="Low">Low / Info (13)</option>
+    </select>
+    <span class="pill-count" id="showing"></span>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Severity</th><th>Status</th><th>Finding</th><th>What Changed / Remaining Note</th></tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+
+  <footer>Nexus-IoT / DataHub · Read-only audit → fixes applied → regression suite verified (152/152) · 2026-12-24</footer>
+</div>
+
+<script>
+const ITEMS = [
+  ["QA-CRIT-01","Critical","Fixed","MQTT subscriber scope = null (cross-project spoofing)","Added brokers.project_id (migration 0004), validated in brokers.routes.ts, enforced subtree scope in mqtt.service.ts."],
+  ["QA-CRIT-02","Critical","Fixed","MQTT PUBACKs QoS 1 on transient DB errors","Added isTransientIngestError() + bounded backoff retries [250ms, 750ms, 2s] holding InflightGate slot (tested)."],
+  ["QA-HIGH-01","High","Partial","Non-unique assets.identifier cross-project fan-out","Mitigated when broker/key carries projectId; global cross-project uniqueness left optional so existing same-project section sharing stays intact."],
+  ["QA-HIGH-02","High","Fixed","assetId hint bypasses deviceId check & lacks UUID validation","Added UUID_RE 400 guard and verified asset.identifier === n.deviceId for external assetId hints in ingest.routes.ts."],
+  ["QA-HIGH-03","High","Fixed","FILTERED_LISTS filters alarms/history/rules after SQL LIMIT","Added SQL inArray(..., [...scope.assetIds]) before ORDER BY/LIMIT in alarms.routes.ts and alarm-rules.routes.ts."],
+  ["QA-HIGH-04","High","Fixed","GET /api/system/projects cross-tenant enumeration","Filtered listBackupProjects() through assetScope(req).roots in data-ops.routes.ts."],
+  ["QA-HIGH-05","High","Fixed","Reparenting leakage + stale project-root.ts cache","Called invalidateProjectRootCache() in assets.routes.ts; dropped OR project_id=$2 in backup/export queries; fixed rollup ARRAY_AGG order."],
+  ["QA-HIGH-06","High","Partial","No telemetry dedup key on retries / QoS 1 redelivery","Needs live DB check before adding UNIQUE (asset_id, metric, timestamp) so existing duplicate rows do not fail migration."],
+  ["QA-HIGH-07","High","Fixed","Backup keyset cursor truncates microseconds","Switched telemetry & rollup cursors to exact timestamptz::text / ::timestamptz in project-backup.service.ts."],
+  ["QA-HIGH-08","High","Fixed","archiveDay() unguarded pipe()/once(), no fsync, hourly RAM buffer","Rewrote with pipeline(), keyset cursor generator, unique temp filename, and fsync before atomic rename."],
+  ["QA-HIGH-09","High","Fixed","restoreArchive() leaks legal hold on error","Deletes hold on 0-row failure and labels hold as PARTIAL RESTORE if rows already inserted before error."],
+  ["QA-HIGH-10","High","Fixed","Two-person retention approval bypassed when rollups off/behind","Fails closed requiring approval whenever !rollupsEnabled() or est.limited is true in system.routes.ts."],
+  ["QA-HIGH-11","High","Fixed","Legal hold TOCTOU in range delete / prune / partition drop","Re-checks holds per 5k batch, adds composite (id, timestamp) delete, checks conversionState & lock_timeout before DROP TABLE."],
+  ["QA-HIGH-12","High","Fixed","executeRangeDelete erases summaries of pruned hours","Guards safeFrom at oldest raw telemetry timestamp so pre-pruned summaries are never deleted."],
+  ["QA-HIGH-13","High","Fixed","Pull connectors bypass parseClock() & advance SQL watermark on error","Routed connectors & extractMachineRecords through parseClock() (UTC + year-2000 floor, tested); stops watermark advance on failure."],
+  ["QA-HIGH-14","High","Fixed","deviation/heartbeat/rocWindow/escalation silently accepted","Rejects unsupported alarmType with explicit 400 in alarm-rules.routes.ts (prevents silent non-firing rules). Full evaluators queued for future release."],
+  ["QA-HIGH-15","High","Partial","Out-of-order alarm race, in-memory delay timers & negative deadband","Added validation rejecting negative deadband/onDelay/offDelay; DB-persisted delay timers & advisory locks queued for multi-replica phase."],
+  ["QA-HIGH-16","High","Partial","partition-telemetry mirror trigger & CASCADE drop","Added UPDATE mirroring in trigger and removed CASCADE from dropOld(); rollback delta tracking still requires manual window if >24h."],
+  ["QA-HIGH-17","High","Fixed","TimescaleDB breaks drizzle.config.ts, telemetrySize() & deletes","drizzle.config.ts now detects hypertables; telemetrySize() uses hypertable_size()/leaf sums; deleteInBatches uses composite (id, timestamp); enable-timescaledb uses dynamic PK + lock_timeout."],
+  ["QA-HIGH-18","High","Fixed","ZIP RAM buffering, sync deflateRawSync & uncached asset scans","Added ZipWriter.addStream() (tested via unzip -t), AbortController disconnect cancel, shared getCachedAssetParentMap() in connectors & project-root."],
+  ["QA-HIGH-19","High","Partial","Expired/over-broad audit-allowlist.json (zod)","Fixed AND-matching & strict YYYY-MM-DD validation in audit-ci.mjs, removed broad module:'zod', fixed maxKeys=40,000 text; Zod 4 upgrade / renewal awaits your decision."],
+  ["QA-MED-01","Medium","Fixed","isSafeImageUrl & safeHref backslash bypass + unbounded data URI","Rejects backslashes/control chars, checks URL origin, caps raster data URIs at 512 KiB (tested)."],
+  ["QA-MED-02","Medium","Open","DNS-rebinding TOCTOU in safeFetch() & mqtt.service.ts","Planned next: pin validated IP via custom undici/MQTT lookup preserving TLS SNI."],
+  ["QA-MED-03","Medium","Fixed","GET /users* missing restrictProjects check","Blocked project-restricted users on GET /users, GET /users/:id, and GET /users/:id/access."],
+  ["QA-MED-04","Medium","Fixed","registerFailedLogin lockout race condition","Replaced stale snapshot check with atomic SQL CASE WHEN + .returning() in auth.routes.ts."],
+  ["QA-MED-05","Medium","Open","Human sessions cannot call /export/*","Kept machine-only (documented in authorize.ts); optional principal support later."],
+  ["QA-MED-06","Medium","Open","Auth rate limiters key on raw username/email (2× budget)","Planned: add post-lookup per-user.id counter."],
+  ["QA-MED-07","Medium","Fixed","Unfiltered branding/ emit & symlink follow in vite.config.ts","Filtered emit & dev serve by MIME_BY_EXT and blocked symlinks via lstatSync()."],
+  ["QA-MED-08","Medium","Open","Restricted users read plant-wide broker/destination metadata","Queue with full broker/destination projectId filtering UI."],
+  ["QA-MED-09","Medium","Fixed","deepFlatten drops null; runtime attrs lack ts guard & collision check","Emits null leaves, guards timestamp <= ts, uses Object.create(null) with non-clobbering keys."],
+  ["QA-MED-10","Medium","Fixed","Modbus float32 NaN/Infinity & 'NaN' strings marked good; scale=0 skipped","Guards Number.isFinite, uses reg.scale != null, flags NaN/Infinity strings in isBlankReading() (tested)."],
+  ["QA-MED-11","Medium","Fixed","MQTT reconnect jitter, fail-closed decrypt, awaited close & mappingRules","Added jittered backoff, refuses anonymous connect on decrypt fail, awaits endAsync(), applies mappingRules to metrics/flat."],
+  ["QA-MED-12","Medium","Partial","Delivery worker SKIP LOCKED & NaN retention env","Implemented FOR UPDATE SKIP LOCKED claim & finite retention env guard; rule webhook outbox routing queued next."],
+  ["QA-MED-13","Medium","Fixed","Non-atomic alarm ack & missing outbox events","Wrapped both acknowledge endpoints in db.transaction; emits alarm.acknowledged & alarm.cleared; added UUID_RE on test-webhook."],
+  ["QA-MED-14","Medium","Partial","Per-message UPDATE brokers lock & SQL connector pool reuse","Buffered MQTT totalRequests flushes every 5s; external PG pool cache queued next."],
+  ["QA-MED-15","Medium","Fixed","ZipWriter bounds, drive-letter/dup checks & close-safe drain","Added 4 GiB / 65,535 guards, drive-letter/control-char/dup checks, DOS max year 2107 & close-safe drain wait (tested)."],
+  ["QA-MED-16","Medium","Fixed","ensureFuturePartitions() silent pdefault conflict","Inserts system_alerts warning when monthly partition creation fails."],
+  ["QA-MED-17","Medium","Open","Missing 0003/0004 Drizzle snapshot files & CONCURRENTLY guidance","Run drizzle-kit generate against staging PG to keep meta/*_snapshot.json synced."],
+  ["QA-MED-18","Medium","Fixed","Rollup watermark rewind & VACUUM timeout leak","Added GREATEST() watermark update in rollups.service.ts & client.release(resetErr) on failed RESET statement_timeout."],
+  ["QA-MED-19","Medium","Fixed","Archive UTC midnight grace & rollup scientific notation regex","Added 6h archive grace buffer, updated NUMERIC regex for e/E notation, and floored outlier min(timestamp) at year 2000."],
+  ["QA-MED-20","Medium","Open","Unbatched rollup deletes/backfills","Can batch further when running on 100M+ row tables."],
+  ["QA-MED-21","Medium","Open","nexus-backup.sh secrets in $DEST & offsite failure handling","Update VM deployment layout (/etc/nexus-backup/) during server rollout."],
+  ["QA-MED-22","Medium","Partial","export-project.sh umask, node pre-check, atomic mv","Added umask 077, node pre-check, subtree-only CTE & atomic temp mv; PGPASSFILE option remains documented."],
+  ["QA-MED-23","Medium","Fixed","scan-secrets.mjs fails CI with 15 placeholder DB URL hits","Cleaned test & UI placeholders; scan-secrets now exits 0 (0 credentials found)."],
+  ["QA-MED-24","Medium","Partial","Consistent snapshot in project-backup ZIP","Added REPEATABLE READ READ ONLY transaction snapshot; browser streaming download via <a href> optional."],
+  ["QA-MED-25","Medium","Fixed","partition-telemetry dropOld() uses CASCADE","Removed CASCADE from dropOld()."],
+  ["QA-MED-26","Medium","Fixed","project-root.ts error swallowing, full flush & missing negative cache","Logs errors, patches discovered chain into live map, added bounded negative cache."],
+  ["QA-MED-27","Medium","Fixed","parseBound() fails open on Invalid Date","Rejects NaN dates in both parseBound() and dropExpiredPartitions() (tested)."],
+  ["QA-LOW-01","Low","Fixed","validation.ts CONTROL_CHARS, Object.hasOwn & stale comment","Fixed CONTROL_CHARS, unified Object.hasOwn first-error handling, updated stale path comment (tested)."],
+  ["QA-LOW-02","Low","Fixed","broker_status WS broadcast lacks module gating","Added broker_status: 'brokers' to CHANNEL_MODULES in ws-broadcast.ts."],
+  ["QA-LOW-03","Low","Open","Optional min/max range flags on attributes","Enhancement backlog."],
+  ["QA-LOW-04","Low","Open","flushIngestRejections & /ingest/batch error detail","Enhancement backlog."],
+  ["QA-LOW-05","Low","Open","requestGuard pre-auth attribution & apiRateLimit ordering","Enhancement backlog."],
+  ["QA-LOW-06","Low","Partial","UUID checks on users/:id/access","Added UUID check on GET/PUT /users/:id/access; other sub-routes & change-password order queued."],
+  ["QA-LOW-07","Low","Open","scan-secrets.mjs TOKEN/gsk_/JWT patterns","Enhancement backlog."],
+  ["QA-LOW-08","Low","Fixed","truncatedRaw off-by-one & mid-stream ZIP error handling","Used +1 lookahead row for exact truncation detection & res.destroy(err) on stream failure."],
+  ["QA-LOW-09","Low","Fixed","ArchivesBackupsTab UTC month-shift & from<=to check","Formatted months in UTC and added client from<=to validation toast."],
+  ["QA-LOW-10","Low","Open","int4 overflow counters on retention_runs/policies","Enhancement backlog (switch to bigint)."],
+  ["QA-LOW-11","Low","Fixed","Dead self-access check & WS stringify with 0 clients","Removed dead check in users.routes.ts & added early return in broadcast()."],
+  ["QA-LOW-12","Info","Fixed","toDosDateTime max year 2107 clamp","Clamped DOS year to [1980, 2107] in zip-writer.ts."],
+  ["QA-LOW-13","Info","Fixed","Missing regression tests for QA fixes","Added qa-audit-remediation.test.ts (7 new tests; total 152/152 passing)."]
+];
+
+const fixed = ITEMS.filter(x => x[2] === "Fixed").length;
+const partial = ITEMS.filter(x => x[2] === "Partial").length;
+const open = ITEMS.filter(x => x[2] === "Open").length;
+const total = ITEMS.length;
+
+document.getElementById("kpiFixed").textContent = `${fixed} / ${total}`;
+document.getElementById("kpiPartial").textContent = `${partial}`;
+document.getElementById("kpiOpen").textContent = `${open}`;
+document.getElementById("pctLabel").textContent = `${Math.round(((fixed + partial) / total) * 100)}% addressed (${fixed} fixed, ${partial} partial, ${open} queued)`;
+document.getElementById("pbar").innerHTML =
+  `<div class="seg-fixed" style="width:${fixed/total*100}%"></div>` +
+  `<div class="seg-partial" style="width:${partial/total*100}%"></div>` +
+  `<div class="seg-open" style="width:${open/total*100}%"></div>`;
+document.getElementById("plegend").innerHTML =
+  `<span><span class="dot" style="background:var(--ok)"></span>Fixed-Verified (${fixed})</span>` +
+  `<span><span class="dot" style="background:var(--med)"></span>Partial / Needs Live Env (${partial})</span>` +
+  `<span><span class="dot" style="background:#475569"></span>Open Follow-Up (${open})</span>`;
+
+const tbody = document.getElementById("tbody");
+const search = document.getElementById("search");
+const statusFilter = document.getElementById("statusFilter");
+const sevFilter = document.getElementById("sevFilter");
+const showing = document.getElementById("showing");
+
+function esc(s) { return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function render() {
+  const q = search.value.trim().toLowerCase();
+  const st = statusFilter.value;
+  const sv = sevFilter.value;
+  const rows = ITEMS.filter(r => {
+    if (st !== "ALL" && r[2] !== st) return false;
+    if (sv !== "ALL" && (sv === "Low" ? (r[1] !== "Low" && r[1] !== "Info") : r[1] !== sv)) return false;
+    if (q && !r.join(" ").toLowerCase().includes(q)) return false;
+    return true;
+  });
+  showing.textContent = `Showing ${rows.length} of ${total}`;
+  tbody.innerHTML = rows.map(([id, sev, status, title, note]) => {
+    const label = status === "Fixed" ? "Fixed-Verified" : status === "Partial" ? "Partial / Env" : "Open";
+    return `<tr>
+      <td><code>${esc(id)}</code></td>
+      <td><span class="badge b-${sev}">${esc(sev)}</span></td>
+      <td><span class="badge s-${status}">${label}</span></td>
+      <td><strong>${esc(title)}</strong></td>
+      <td>${esc(note)}</td>
+    </tr>`;
+  }).join("");
+}
+search.addEventListener("input", render);
+statusFilter.addEventListener("change", render);
+sevFilter.addEventListener("change", render);
+render();
+</script>
+</body>
+</html>

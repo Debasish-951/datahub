@@ -24,7 +24,7 @@
 import { execSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 
-const ALLOWLIST_PATH = "audit-allowlist.json";
+const ALLOWLIST_PATH = "scripts/audit-allowlist.json";
 const LEVELS = ["low", "moderate", "high", "critical"];
 
 const args = process.argv.slice(2);
@@ -72,11 +72,24 @@ if (existsSync(ALLOWLIST_PATH)) {
 }
 
 const today = new Date().toISOString().slice(0, 10);
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const expired = [];
+function isValidDateString(s) {
+  if (typeof s !== "string" || !DATE_RE.test(s)) return false;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return Number.isFinite(t);
+}
+function entryMatches(entry, adv) {
+  const checks = [];
+  if (entry.id !== undefined) checks.push(String(entry.id) === String(adv.id));
+  if (entry.ghsa !== undefined) checks.push(entry.ghsa === adv.github_advisory_id);
+  if (entry.module !== undefined) checks.push(entry.module === adv.module_name);
+  return checks.length > 0 && checks.every(Boolean);
+}
 function allowanceFor(adv) {
-  const entry = allowlist.find((a) => a.id === String(adv.id) || a.ghsa === adv.github_advisory_id || a.module === adv.module_name);
+  const entry = allowlist.find((a) => entryMatches(a, adv));
   if (!entry) return null;
-  if (!entry.expires || entry.expires < today) { expired.push({ entry, adv }); return null; }
+  if (!isValidDateString(entry.expires) || entry.expires < today) { expired.push({ entry, adv }); return null; }
   return entry;
 }
 
@@ -142,7 +155,7 @@ if (blocking.length > 0) {
     "       spec, so an unbounded '>=' is an unreviewed major upgrade, not a patch.\n" +
     "    3. If the package is unmaintained, replace it. Check the advisory text —\n" +
     "       it often names a maintained fork.\n" +
-    "    4. Only if none of the above apply, add a dated entry to audit-allowlist.json\n" +
+    "    4. Only if none of the above apply, add a dated entry to scripts/audit-allowlist.json\n" +
     "       explaining why the advisory is not reachable in this application.\n",
   );
   process.exit(1);

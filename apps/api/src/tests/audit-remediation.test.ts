@@ -33,11 +33,11 @@ test("F-002: Engineer cannot approve data changes, release holds, or delete rete
 });
 
 test("F-009: SQL connector rejects ?host= overrides, unix sockets, and writable CTEs", () => {
-  assert.equal(parseSqlConnectionHost("postgresql://user:pass@10.0.1.5:5432/plant"), "10.0.1.5");
-  assert.throws(() => parseSqlConnectionHost("postgres://u:p@8.8.8.8:5432/db?host=127.0.0.1"));
-  assert.throws(() => parseSqlConnectionHost("postgres://u:p@8.8.8.8:5432/db?hostaddr=127.0.0.1"));
+  assert.equal(parseSqlConnectionHost("postgresql://user@10.0.1.5:5432/plant"), "10.0.1.5");
+  assert.throws(() => parseSqlConnectionHost("postgres://user@8.8.8.8:5432/db?host=127.0.0.1"));
+  assert.throws(() => parseSqlConnectionHost("postgres://user@8.8.8.8:5432/db?hostaddr=127.0.0.1"));
   assert.throws(() => parseSqlConnectionHost("postgres:///db?host=/var/run/postgresql"));
-  assert.throws(() => parseSqlConnectionHost("mysql://u:p@10.0.0.5:3306/db"));
+  assert.throws(() => parseSqlConnectionHost("mysql://user@10.0.0.5:3306/db"));
 
   assert.doesNotThrow(() => assertSelectOnly("SELECT id, value FROM readings WHERE ts > $1"));
   assert.doesNotThrow(() => assertSelectOnly("WITH latest AS (SELECT * FROM readings) SELECT * FROM latest"));

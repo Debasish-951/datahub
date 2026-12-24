@@ -110,8 +110,10 @@ const ProjectBackupQuery = z.object({
   to: z.coerce.date().optional(),
 }).refine((q) => !q.from || !q.to || q.from <= q.to, { message: "from must be before or equal to to", path: ["to"] });
 
-router.get("/system/projects", async (_req, res): Promise<void> => {
-  res.json(await listBackupProjects());
+router.get("/system/projects", async (req, res): Promise<void> => {
+  const scope = await assetScope(req);
+  const projects = await listBackupProjects();
+  res.json(scope ? projects.filter((p) => scope.roots.has(p.id)) : projects);
 });
 
 router.get("/system/projects/:id/backup", validate({ params: IdParams, query: ProjectBackupQuery }), async (req, res): Promise<void> => {
@@ -136,23 +138,32 @@ router.get("/system/projects/:id/backup", validate({ params: IdParams, query: Pr
   res.setHeader("Content-Disposition", `attachment; filename="project-backup-${safeSlug}-${stamp}.zip"`);
   res.setHeader("Cache-Control", "no-store");
 
+  const abortCtrl = new AbortController();
+  const onClose = () => { if (!res.writableEnded) abortCtrl.abort(); };
+  res.once("close", onClose);
+
   try {
-    const result = await streamProjectBackupZip(res, { projectId: id, from, to });
-    res.end();
-    await logActivity(
-      "project_backup.downloaded",
-      "system",
-      id,
-      result.projectName,
-      `assets=${result.counts.assets ?? 0} raw=${result.counts.telemetryRaw ?? 0}${result.truncatedRaw ? " (truncated)" : ""}`,
-      req,
-    );
+    const result = await streamProjectBackupZip(res, { projectId: id, from, to, signal: abortCtrl.signal });
+    res.off("close", onClose);
+    if (!abortCtrl.signal.aborted) {
+      res.end();
+      await logActivity(
+        "project_backup.downloaded",
+        "system",
+        id,
+        result.projectName,
+        `assets=${result.counts.assets ?? 0} raw=${result.counts.telemetryRaw ?? 0}${result.truncatedRaw ? " (truncated)" : ""}`,
+        req,
+      );
+    }
   } catch (err) {
+    res.off("close", onClose);
+    if (abortCtrl.signal.aborted) return;
     logger.warn({ err, projectId: id }, "Project backup zip stream failed");
     if (!res.headersSent) {
       res.status((err as { status?: number }).status ?? 500).json({ error: "Failed to build project backup" });
     } else {
-      res.end();
+      res.destroy(err instanceof Error ? err : new Error(String(err)));
     }
   }
 });
@@ -283,13 +294,14 @@ router.post("/system/db-health/vacuum", validate({ body: VacuumBody }), async (r
   void (async () => {
     try {
       const client = await pool.connect();
+      let resetErr: Error | undefined;
       try {
         await client.query(`SET statement_timeout = 0`);
         await client.query(`VACUUM (ANALYZE) "${schema}"."${table}"`);
         logger.info({ table: vacuumRunning }, "VACUUM finished");
       } finally {
-        await client.query(`RESET statement_timeout`).catch(() => {});
-        client.release();
+        await client.query(`RESET statement_timeout`).catch((e) => { resetErr = e instanceof Error ? e : new Error(String(e)); });
+        client.release(resetErr);
       }
     } catch (err) {
       logger.warn({ err, table: vacuumRunning }, "VACUUM failed");
@@ -472,24 +484,33 @@ async function holdConflict(b: RangeBody): Promise<string | null> {
   return hit ? hit.name : null;
 }
 
-/** Delete the range, then make the summaries match. Returns readings deleted. */
+/** Delete the range (re-checking legal holds each batch), then make summaries match. Returns readings deleted. */
 async function executeRangeDelete(b: RangeBody): Promise<number> {
   let total = 0;
   for (let i = 0; i < 5000; i++) {
-    const r = await db.execute(sql`DELETE FROM ${telemetryTable} WHERE id IN (SELECT id FROM ${telemetryTable} WHERE ${rangeWhere(b)} LIMIT 5000)`);
+    // Re-check legal holds on every batch so a hold added mid-delete protects remaining rows (QA-HIGH-11).
+    const conflict = await holdConflict(b);
+    if (conflict) throw new Error(`Stopped: range is now under legal hold "${conflict}"`);
+    const r = await db.execute(
+      sql`DELETE FROM ${telemetryTable} WHERE (id, "timestamp") IN (SELECT id, "timestamp" FROM ${telemetryTable} WHERE ${rangeWhere(b)} LIMIT 5000)`,
+    );
     total += r.rowCount ?? 0;
     if ((r.rowCount ?? 0) < 5000) break;
   }
+  const oldestRaw = await pool.query<{ ts: Date | null }>(`SELECT min("timestamp") AS ts FROM telemetry`);
+  const rawFloor = oldestRaw.rows[0]?.ts ? new Date(oldestRaw.rows[0].ts) : null;
   for (const tier of await activeTiers()) {
     const step = tier.stepSec * 1000;
     const from = new Date(Math.floor(b.from.getTime() / step) * step);
     const to = new Date(Math.ceil((b.to.getTime() + 1) / step) * step);
+    // Preserve summaries of already-pruned hours that cannot be rebuilt from raw telemetry (QA-HIGH-12).
+    const safeFrom = rawFloor && from < rawFloor ? new Date(Math.floor(rawFloor.getTime() / step) * step) : from;
+    if (safeFrom >= to) continue;
     if (b.includeSummaries) {
       await pool.query(`DELETE FROM ${tier.table} WHERE asset_id = $1 AND bucket >= $2 AND bucket < $3${b.metric ? " AND metric = $4" : ""}`,
-        b.metric ? [b.assetId, from, to, b.metric] : [b.assetId, from, to]);
+        b.metric ? [b.assetId, safeFrom, to, b.metric] : [b.assetId, safeFrom, to]);
     }
-    // Recount buckets that still have raw readings, in 6-hour slices.
-    for (let t = from.getTime(); t < to.getTime(); t += 6 * 3_600_000) {
+    for (let t = safeFrom.getTime(); t < to.getTime(); t += 6 * 3_600_000) {
       await summarise(tier, new Date(t), new Date(Math.min(t + 6 * 3_600_000, to.getTime())), { force: true, assetId: b.assetId, metric: b.metric ?? undefined });
     }
   }
@@ -542,7 +563,7 @@ async function carryOut(request: typeof dataChangeRequestsTable.$inferSelect, re
       rowsDeleted = await executeRangeDelete(b);
       await logActivity("data_change.range_deleted", "system", request.id, request.summary, `${rowsDeleted} reading(s) deleted; reason: ${b.reason}`, req);
     } else if (request.kind === "policy_change") {
-      await applyPolicyChange(p.op as "create" | "update", (p.id as string) ?? null, p.body as Record<string, unknown>, req);
+      await applyPolicyChange(p.op as "create" | "update" | "delete", (p.id as string) ?? null, p.body as Record<string, unknown>, req);
     } else if (request.kind === "manual_prune") {
       const r = await runPruning({ record: { trigger: "manual", userId: req.principal?.user.id ?? null, username: `${who(req)}, approving ${request.requestedBy ?? "a request"}` } });
       if (r.skipped) throw new Error("A pruning run was already in progress; approve again later.");
@@ -567,7 +588,7 @@ router.post("/system/changes/:id/approve", validate({ params: IdParams, body: De
   const { id } = req.params as unknown as z.infer<typeof IdParams>;
   const [request] = await db.select().from(dataChangeRequestsTable).where(eq(dataChangeRequestsTable.id, id));
   if (!request || request.status !== "pending") { res.status(404).json({ error: "No pending request with that id" }); return; }
-  if (request.requestedById && request.requestedById === req.principal?.user.id) {
+  if (!request.requestedById || request.requestedById === req.principal?.user.id) {
     res.status(403).json({ error: "A second administrator must approve this; you made the request.", code: "self_approval" });
     return;
   }

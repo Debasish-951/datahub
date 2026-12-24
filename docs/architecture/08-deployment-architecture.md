@@ -155,4 +155,4 @@ The current architecture is single-node. To scale horizontally:
 3. **MQTT subscriber** — move to a dedicated worker process or use a message queue to distribute ingest load.
 4. **Retention pruner** — migrate from `setInterval` to a proper cron job service or Replit Scheduled Deployments.
 
-See [docs/review/architecture-review-report.md](../review/architecture-review-report.md) for full scalability assessment.
+See [docs/audits/review/architecture-review-report.md](../audits/review/architecture-review-report.md) for full scalability assessment.

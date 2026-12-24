@@ -15,7 +15,7 @@ hardware PLCs, or scheduled database migrations beyond single-node code changes.
   2. **OPC-UA**: add `node-opcua-client` behind a separate worker process that subscribes to configured NodeIds and posts normalized batches to `/api/ingest/e/:token/payload`.
 
 ## 3. True Multi-Tenancy (`tenant_id` + PostgreSQL RLS) (Phase 4 #16)
-- Currently Nexus-IoT deploys **one PostgreSQL database per company** (documented in `CLAUDE.md`).
+- Currently Nexus-IoT deploys **one PostgreSQL database per company** (documented in `CONTRIBUTING.md`).
 - To move to shared SaaS multi-tenancy:
   1. Add `tenant_id uuid NOT NULL` to every table (`assets`, `telemetry`, `telemetry_rollups*`, `alarms`, `users`, `viz_nodes`, `activity_logs`, `uploads`, `api_clients`, `brokers`, `work_orders`, etc.).
   2. Enable PostgreSQL Row-Level Security (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`) with policy `tenant_id = current_setting('app.tenant_id')::uuid`.

@@ -1,14 +1,19 @@
 /**
  * Resolves an asset's root project ID (the ancestor row in `assets` where
- * `parent_id IS NULL`). Uses a short-TTL in-memory map so high-frequency ingest
- * avoids walking the database tree on every reading.
+ * `parent_id IS NULL`). Uses a short-TTL in-memory map with bounded negative
+ * caching and single-entry patching to avoid full-table reloads and thundering
+ * herds on high-frequency ingest.
  */
 import { pool } from "@workspace/db";
+import { logger } from "../../core/logger";
 
 const CACHE_TTL_MS = 30_000;
+const NEGATIVE_TTL_MS = 15_000;
+const MAX_NEGATIVE_KEYS = 2_000;
 
 let cache: { at: number; parentById: Map<string, string | null> } | null = null;
 let inflight: Promise<Map<string, string | null>> | null = null;
+const negativeCache = new Map<string, number>();
 
 async function loadParentMap(): Promise<Map<string, string | null>> {
   const now = Date.now();
@@ -44,9 +49,23 @@ function walkUp(assetId: string, parentById: Map<string, string | null>): string
   return null;
 }
 
-/** Clear the cached asset->parent map (useful in tests or after hierarchy edits). */
+function rememberNegative(assetId: string): void {
+  if (negativeCache.size >= MAX_NEGATIVE_KEYS) {
+    const first = negativeCache.keys().next().value;
+    if (first !== undefined) negativeCache.delete(first);
+  }
+  negativeCache.set(assetId, Date.now());
+}
+
+/** Clear the cached asset->parent map (called after hierarchy create/reparent/delete). */
 export function invalidateProjectRootCache(): void {
   cache = null;
+  negativeCache.clear();
+}
+
+/** Returns the shared cached parent map (or loads it) for reuse across ingest/scope checks. */
+export async function getCachedAssetParentMap(): Promise<Map<string, string | null>> {
+  return loadParentMap();
 }
 
 /** Returns the root project UUID for `assetId`, or `null` if unknown/orphaned. */
@@ -55,9 +74,12 @@ export async function resolveProjectId(assetId: string): Promise<string | null> 
   const hit = walkUp(assetId, map);
   if (hit) return hit;
 
-  // Cache miss (newly created or reparented asset): refresh via targeted recursive lookup.
+  const negAt = negativeCache.get(assetId);
+  if (negAt && Date.now() - negAt < NEGATIVE_TTL_MS) return null;
+
+  // Targeted recursive lookup on cache miss (newly created or reparented asset).
   try {
-    const r = await pool.query<{ id: string }>(
+    const r = await pool.query<{ id: string; parent_id: string | null }>(
       `WITH RECURSIVE anc AS (
          SELECT id, parent_id, ARRAY[id] AS path FROM assets WHERE id = $1
          UNION ALL
@@ -65,13 +87,21 @@ export async function resolveProjectId(assetId: string): Promise<string | null> 
          FROM assets a JOIN anc ON a.id = anc.parent_id
          WHERE NOT a.id = ANY(anc.path)
        )
-       SELECT id FROM anc WHERE parent_id IS NULL LIMIT 1`,
+       SELECT id, parent_id FROM anc`,
       [assetId],
     );
-    const rootId = r.rows[0]?.id ?? null;
-    if (rootId) invalidateProjectRootCache();
-    return rootId;
-  } catch {
+    if (r.rows.length === 0) {
+      rememberNegative(assetId);
+      return null;
+    }
+    // Patch discovered chain directly into the live map (avoids wiping the whole cache).
+    if (cache) {
+      for (const row of r.rows) cache.parentById.set(row.id, row.parent_id);
+    }
+    negativeCache.delete(assetId);
+    return r.rows.find((row) => !row.parent_id)?.id ?? null;
+  } catch (err) {
+    logger.warn({ err, assetId }, "resolveProjectId recursive lookup failed");
     return null;
   }
 }

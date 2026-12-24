@@ -395,17 +395,26 @@ async function registerFailedLogin(user: User, req: Request): Promise<void> {
   recordAuthFailure(req);
 
   const { threshold, durationMs } = authConfig.lockout;
-  const attempts = user.failedLoginAttempts + 1;
-  const shouldLock = threshold > 0 && attempts >= threshold;
-  const lockedUntil = shouldLock ? new Date(Date.now() + durationMs) : null;
-
-  await db
+  const candidateLock = new Date(Date.now() + durationMs);
+  // Atomic increment + conditional lockout transition in SQL (closes concurrency race, QA-MED-04).
+  const [updated] = await db
     .update(usersTable)
     .set({
       failedLoginAttempts: sql`${usersTable.failedLoginAttempts} + 1`,
-      ...(shouldLock ? { lockedUntil } : {}),
+      ...(threshold > 0
+        ? {
+            lockedUntil: sql`CASE WHEN ${usersTable.failedLoginAttempts} + 1 >= ${threshold} AND (${usersTable.lockedUntil} IS NULL OR ${usersTable.lockedUntil} <= now()) THEN ${candidateLock.toISOString()}::timestamptz ELSE ${usersTable.lockedUntil} END`,
+          }
+        : {}),
     })
-    .where(eq(usersTable.id, user.id));
+    .where(eq(usersTable.id, user.id))
+    .returning({
+      failedLoginAttempts: usersTable.failedLoginAttempts,
+      lockedUntil: usersTable.lockedUntil,
+    });
+  const attempts = updated?.failedLoginAttempts ?? (user.failedLoginAttempts + 1);
+  const shouldLock = threshold > 0 && attempts >= threshold;
+  const lockedUntil = updated?.lockedUntil ?? null;
 
   await logSecurityEvent({
     type: "login.failure", outcome: "failure", userId: user.id, username: user.username,

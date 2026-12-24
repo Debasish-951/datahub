@@ -9,6 +9,7 @@ import { activeHolds, holdOverlaps } from "../data-ops/holds.service";
 import { forgetRuleDelays, invalidateAlarmRuleCache, forgetAssetDelays } from "../ingest/ingest.routes";
 import { logActivity } from "../audit/activity-log.routes";
 import { emitLater, projectOf, forgetAssetTree } from "../integration/events";
+import { invalidateProjectRootCache } from "./project-root";
 import { diffFields } from "../audit/audit-core";
 import { hasSeenDevice, removeSeenDevice } from "./seen-devices";
 import { deviceClaimedOutsideScope, DEVICE_IN_USE } from "../auth/project-access";
@@ -107,6 +108,7 @@ router.post("/assets", async (req, res): Promise<void> => {
 
   void logActivity("asset.created", "asset", asset.id, asset.name, asset.parentId ? `parentId=${asset.parentId}` : null, req, { assetId: asset.id });
   forgetAssetTree();
+  invalidateProjectRootCache();
   emitLater("asset.created", { assetId: asset.id, payload: { assetId: asset.id, name: asset.name, identifier: asset.identifier, parentId: asset.parentId } });
   res.status(201).json(asset);
 });
@@ -173,7 +175,7 @@ router.put("/assets/:id", async (req, res): Promise<void> => {
   if (!asset) { res.status(404).json({ error: "Asset not found" }); return; }
   await logActivity("asset.updated", "asset", asset.id, asset.name, null, req,
     { assetId: asset.id, changes: diffFields(beforeAsset as unknown as Record<string, unknown>, asset as unknown as Record<string, unknown>, { only: Object.keys(updateData) }) });
-  if ("parentId" in updateData) forgetAssetTree();
+  if ("parentId" in updateData) { forgetAssetTree(); invalidateProjectRootCache(); }
   emitLater("asset.updated", { assetId: asset.id, payload: { assetId: asset.id, name: asset.name, identifier: asset.identifier, fields: Object.keys(updateData) } });
   res.json(asset);
 });
@@ -323,6 +325,7 @@ router.delete("/assets/:id", async (req, res): Promise<void> => {
   void logActivity("asset.deleted", "asset", rootId, rootAsset.name,
     `Deleted ${allIds.length} asset(s) in subtree${ruleIds.length ? `, ${ruleIds.length} alarm rule(s)` : ""}`, req);
   forgetAssetTree();
+  invalidateProjectRootCache();
   emitLater("asset.deleted", { assetId: rootId, projectId: deletedProjectId, payload: { assetId: rootId, name: rootAsset.name, identifier: rootAsset.identifier, assetsRemoved: allIds.length } });
   res.sendStatus(204);
 });

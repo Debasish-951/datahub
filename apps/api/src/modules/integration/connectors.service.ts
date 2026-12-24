@@ -6,7 +6,8 @@ import { logger } from "../../core/logger";
 import { safeFetch, checkOutboundUrl } from "../../core/outbound-url";
 import { decryptSecret } from "../../core/secret-box";
 import { assetSubtree } from "../assets/asset-subtree";
-import { processNormalised, type NormalisedPayload } from "../ingest/ingest.routes";
+import { processNormalised, parseClock, type NormalisedPayload } from "../ingest/ingest.routes";
+import { getCachedAssetParentMap } from "../assets/project-root";
 import { emitLater } from "./events";
 
 /**
@@ -58,15 +59,16 @@ export function toReadings(
     const deviceId = String((opts.deviceIdField ? atPath(row, opts.deviceIdField) : undefined) ?? opts.deviceId ?? "").trim();
     if (!deviceId) continue;
     const tsRaw = opts.timestampField ? atPath(row, opts.timestampField) : undefined;
-    const ts = tsRaw instanceof Date ? tsRaw : typeof tsRaw === "string" || typeof tsRaw === "number" ? new Date(tsRaw) : undefined;
+    const ts = tsRaw instanceof Date ? parseClock(tsRaw.getTime()) : parseClock(tsRaw);
     const metrics: Record<string, unknown> = {};
     const keys = opts.fields?.length ? opts.fields : Object.keys(row);
     for (const k of keys) {
       if (k === opts.deviceIdField || k === opts.timestampField) continue;
       const v = atPath(row, k);
-      if (typeof v === "number" || typeof v === "boolean" || (typeof v === "string" && v.trim() !== "")) metrics[k] = v;
+      if (v === null || typeof v === "boolean" || (typeof v === "string" && v.trim() !== "")) metrics[k] = v;
+      else if (typeof v === "number") metrics[k] = Number.isFinite(v) ? v : null;
     }
-    if (Object.keys(metrics).length) out.push({ deviceId, timestamp: ts && !Number.isNaN(ts.getTime()) ? ts : undefined, metrics });
+    if (Object.keys(metrics).length) out.push({ deviceId, timestamp: ts, metrics });
   }
   return out;
 }
@@ -449,7 +451,8 @@ async function readModbus(c: PullConnector, opts: { dryRun?: boolean } = {}): Pr
       const count = WORDS[reg.type ?? "uint16"] ?? 1;
       const words = await modbusRead(socket, tx++, unitId, reg.function === "input" ? 4 : 3, Number(reg.address), count);
       const value = decodeRegisters(words, reg.type, reg.wordOrder);
-      metrics[reg.name] = reg.scale ? value * reg.scale : value;
+      const scaled = reg.scale != null ? value * reg.scale : value;
+      metrics[reg.name] = Number.isFinite(scaled) ? scaled : null;
     }
     return [{ deviceId: String(cfg.deviceId), timestamp: new Date(), metrics }];
   } finally {
@@ -480,20 +483,25 @@ export async function runConnector(c: PullConnector, opts: { dryRun?: boolean } 
 
   let scope: Set<string> | null = null;
   if (c.projectId) {
-    const assets = await db.select({ id: assetsTable.id, parentId: assetsTable.parentId }).from(assetsTable);
+    const parentMap = await getCachedAssetParentMap();
+    const assets = [...parentMap.entries()].map(([id, parentId]) => ({ id, parentId }));
     scope = assetSubtree([c.projectId], assets);
   }
   let stored = 0;
+  let failed = false;
   for (const r of readings) {
     const n: NormalisedPayload = { deviceId: r.deviceId, timestamp: r.timestamp, metrics: r.metrics, payloadFormat: "flat" };
     try {
       const result = await processNormalised(n, undefined, true, scope);
       stored += result.recordsWritten;
     } catch (err) {
-      logger.warn({ connectorId: c.id, err: (err as Error).message }, "Connector reading could not be stored");
+      failed = true;
+      logger.warn({ connectorId: c.id, err: (err as Error).message }, "Connector reading could not be stored — halting watermark advance");
+      break;
     }
   }
-  if (c.type === "sql" && watermark !== undefined) {
+  // Only advance SQL watermark when every fetched reading succeeded (QA-HIGH-13).
+  if (c.type === "sql" && watermark !== undefined && !failed) {
     await db
       .update(pullConnectorsTable)
       .set({
@@ -501,6 +509,7 @@ export async function runConnector(c: PullConnector, opts: { dryRun?: boolean } 
       })
       .where(eq(pullConnectorsTable.id, c.id));
   }
+  if (failed) return { ok: false, status: "error", records: readings.length, stored, error: "Stopped early after a storage error; watermark was not advanced." };
   return { ok: true, status: "ok", records: readings.length, stored };
 }
 

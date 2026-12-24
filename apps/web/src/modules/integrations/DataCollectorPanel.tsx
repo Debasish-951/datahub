@@ -211,7 +211,7 @@ export function DataCollectorTab() {
           <div className="space-y-3">
             <div className="space-y-1">
               <Label className="text-xs">PostgreSQL Connection String (never stored)</Label>
-              <Input className="h-8 text-xs font-mono" type="password" autoComplete="new-password" value={sqlConn} onChange={(e) => setSqlConn(e.target.value)} placeholder="postgres://reader:pass@10.0.0.20:5432/plant" />
+              <Input className="h-8 text-xs font-mono" type="password" autoComplete="new-password" value={sqlConn} onChange={(e) => setSqlConn(e.target.value)} placeholder="postgres://reader@10.0.0.20:5432/plant" />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Read-only SELECT Query</Label>

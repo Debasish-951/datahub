@@ -182,7 +182,10 @@ export default function MediaLibrary() {
 
   function copyUrl(item: MediaItem) {
     void copyToClipboard(item.url).then((ok) => {
-      if (!ok) return;
+      if (!ok) {
+        toast({ title: "Copy failed", description: "Clipboard access is unavailable — copy the URL manually.", variant: "destructive" });
+        return;
+      }
       setCopiedId(item.id);
       setTimeout(() => setCopiedId(null), 1800);
       toast({ title: "URL copied to clipboard" });

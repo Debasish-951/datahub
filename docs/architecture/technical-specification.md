@@ -11,7 +11,7 @@
 
 This document is a complete technical description of the WS-Integrated Suite platform: what it is, how it is built, how its pieces fit together, and what state it is currently in. It is written to be handed to a new engineer, a technical reviewer, or an auditor without requiring access to the commit history or prior conversations that produced the system.
 
-It does **not** cover business requirements, roadmap, or pricing — see `docs/product-modernization-strategy.md` and `docs/review/requirements-traceability.md` for that material. Where this document and an older doc in `docs/` disagree, this document reflects the more recently verified state (see §11, Known Documentation Debt).
+It does **not** cover business requirements, roadmap, or pricing — see `docs/governance/product-modernization-strategy.md` and `docs/audits/review/requirements-traceability.md` for that material. Where this document and an older doc in `docs/` disagree, this document reflects the more recently verified state (see §11, Known Documentation Debt).
 
 ---
 
@@ -72,9 +72,9 @@ Nexus-IoT/                          (pnpm workspace root)
 ├── scripts/                        Preinstall check, cross-platform post-merge script, doc generators
 ├── docs/                           39 markdown files — architecture, data, API, security, ops, ADRs
 ├── attached_assets/                Sample Node-RED flow exports used for ingest testing
-├── CLAUDE.md                       AI-agent working instructions for this repo
+├── CONTRIBUTING.md                 Contributor & engineering conventions for this repo
 ├── README.md                       Developer onboarding
-└── docs/technical-reference.md     Detailed per-table / per-route reference (formerly `replit.md`)
+└── docs/architecture/technical-reference.md  Detailed per-table / per-route reference (formerly `replit.md`)
 ```
 
 **Dependency rule:** `artifacts/*` are leaf nodes and never import each other. The codegen chain flows one direction: `lib/db` → `lib/api-spec` → `lib/api-zod` + `lib/api-client-react`. The API server imports `lib/db` and `lib/api-zod`; the frontend imports `lib/api-client-react`. Editing an endpoint means editing `lib/api-spec/openapi.yaml` and running codegen — `src/generated/` files are never hand-edited.
@@ -411,7 +411,7 @@ The platform is **single-instance by construction**. The following state lives o
 | MQTT subscriber | `services/mqtt.ts` | Every instance connects with the same stable client id, so the broker keeps disconnecting one in favour of the other (reconnect loop, gaps in ingest) |
 | Hourly retention pruner | `src/index.ts` | Concurrent pruners running against the same tables |
 
-A restart resets the counters and restarts running alarm delays (an alarm can fire up to one delay period late); see `docs/technical-reference.md`, "Process-local state", for the full list and restart effects. Horizontal scaling requires moving this state onto shared infrastructure (Redis for counters and pub/sub, an MQTT shared subscription or leader election, an advisory-lock-based pruner leader) — none of which is currently implemented.
+A restart resets the counters and restarts running alarm delays (an alarm can fire up to one delay period late); see `docs/architecture/technical-reference.md`, "Process-local state", for the full list and restart effects. Horizontal scaling requires moving this state onto shared infrastructure (Redis for counters and pub/sub, an MQTT shared subscription or leader election, an advisory-lock-based pruner leader) — none of which is currently implemented.
 
 ---
 
@@ -446,7 +446,7 @@ None of the above are hypothetical; each was confirmed by reading the current so
 
 - `docs/adr/ADR-004-rbac-frontend.md` states that "API endpoints are effectively open to anyone with network access" and recommends adopting an external identity provider. This is **no longer accurate** — server-side authorization was subsequently built (§5.2, §7.5) using session auth plus a deny-by-default route table, not an external IdP. The ADR has not been marked superseded; treat its "Decision" and "Future State" sections as historical only.
 - `docs/adr/ADR-007-cross-platform-compatibility.md` and four files under `docs/operations/` and `docs/architecture/` (`08-deployment-architecture.md`, `infrastructure.md`, `runbook.md`, `devops.md`) still describe the platform's original hosted-preview deployment model in detail (topology diagrams, workflow definitions, secrets management). These were deliberately left as a deferred rewrite when the platform was migrated to self-hosted VM deployment — `docs/operations/vm-deployment-checklist.md` is the accurate, current deployment reference.
-- `docs/DOCUMENTATION_STATUS.md` still lists several "Confidence: High" assumptions tied to the old hosted-preview model that are now false (e.g., managed database encryption, proxy-level mTLS).
+- `docs/governance/DOCUMENTATION_STATUS.md` still lists several "Confidence: High" assumptions tied to the old hosted-preview model that are now false (e.g., managed database encryption, proxy-level mTLS).
 
 ---
 

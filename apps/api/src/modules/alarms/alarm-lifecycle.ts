@@ -1,6 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db, alarmsTable, alarmHistoryTable } from "@workspace/db";
 import { broadcast } from "../../core/ws-broadcast";
+import { emitLater } from "../integration/events";
 
 /**
  * Close every open alarm a rule has raised, on every asset.
@@ -30,6 +31,14 @@ export async function closeOpenAlarmsForRule(ruleId: string, ruleName: string): 
       event: "cleared", alarmId: a.id, ruleName, severity: a.severity,
       assetId: a.assetId, assetName: a.assetName, timestamp: clearedAt.toISOString(),
       reason: "rule_changed",
+    });
+    emitLater("alarm.cleared", {
+      assetId: a.assetId,
+      payload: {
+        alarmId: a.id, ruleName, severity: a.severity,
+        assetId: a.assetId, assetName: a.assetName, timestamp: clearedAt.toISOString(),
+        reason: "rule_changed",
+      },
     });
   }
   return closed.length;

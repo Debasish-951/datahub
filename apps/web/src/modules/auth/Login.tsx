@@ -232,6 +232,7 @@ export default function Login() {
                         className={cn(INPUT_CLASS, "pl-10 pr-10")} />
                       <button type="button" onClick={() => setShowPw((s) => !s)} tabIndex={0}
                         aria-label={showPw ? "Hide password" : "Show password"}
+                        aria-pressed={showPw}
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300">
                         {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>

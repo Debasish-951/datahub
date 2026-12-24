@@ -14,15 +14,15 @@ import {
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 test("R2-001: SQL connector blocks local file-reading query parameters and percent-encoded unix hosts", () => {
-  assert.equal(parseSqlConnectionHost("postgresql://user:pass@10.0.1.5:5432/plant?sslmode=require"), "10.0.1.5");
-  assert.equal(parseSqlConnectionHost("postgres://user:pass@[2001:db8::10]:5432/plant"), "2001:db8::10");
-  assert.throws(() => parseSqlConnectionHost("postgres://u:p@10.0.1.5:5432/db?sslkey=/etc/passwd"));
-  assert.throws(() => parseSqlConnectionHost("postgres://u:p@10.0.1.5:5432/db?sslcert=/etc/passwd"));
-  assert.throws(() => parseSqlConnectionHost("postgres://u:p@10.0.1.5:5432/db?sslrootcert=/etc/passwd"));
-  assert.throws(() => parseSqlConnectionHost("postgres://u:p@10.0.1.5:5432/db?passfile=/etc/shadow"));
-  assert.throws(() => parseSqlConnectionHost("postgres://u:p@10.0.1.5:5432/db?service=evil"));
-  assert.throws(() => parseSqlConnectionHost("postgres://u:p@10.0.1.5:5432/db?options=-c%20log_statement=all"));
-  assert.throws(() => parseSqlConnectionHost("postgres://u:p@%2fvar%2frun%2fpostgresql:5432/db"));
+  assert.equal(parseSqlConnectionHost("postgresql://user@10.0.1.5:5432/plant?sslmode=require"), "10.0.1.5");
+  assert.equal(parseSqlConnectionHost("postgres://user@[2001:db8::10]:5432/plant"), "2001:db8::10");
+  assert.throws(() => parseSqlConnectionHost("postgres://user@10.0.1.5:5432/db?sslkey=/etc/passwd"));
+  assert.throws(() => parseSqlConnectionHost("postgres://user@10.0.1.5:5432/db?sslcert=/etc/passwd"));
+  assert.throws(() => parseSqlConnectionHost("postgres://user@10.0.1.5:5432/db?sslrootcert=/etc/passwd"));
+  assert.throws(() => parseSqlConnectionHost("postgres://user@10.0.1.5:5432/db?passfile=/etc/shadow"));
+  assert.throws(() => parseSqlConnectionHost("postgres://user@10.0.1.5:5432/db?service=evil"));
+  assert.throws(() => parseSqlConnectionHost("postgres://user@10.0.1.5:5432/db?options=-c%20log_statement=all"));
+  assert.throws(() => parseSqlConnectionHost("postgres://user@%2fvar%2frun%2fpostgresql:5432/db"));
 });
 
 test("R2-002: assertConnectorHost blocks IPv6-mapped hex, link-local, NAT64, unspecified, and bracketed loopback", async () => {

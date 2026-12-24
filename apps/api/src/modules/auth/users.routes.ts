@@ -142,7 +142,11 @@ async function isLastActiveAdmin(userId: string): Promise<boolean> {
 
 // ── List / read ──────────────────────────────────────────────────────────────
 
-router.get("/users", async (_req, res): Promise<void> => {
+router.get("/users", async (req, res): Promise<void> => {
+  if (req.principal?.access.restrictProjects) {
+    res.status(403).json({ error: "Project-restricted accounts cannot list all users.", code: "restricted_project_scope" });
+    return;
+  }
   const users = await db.select().from(usersTable).orderBy(usersTable.fullName);
   const pending = await pendingInvitationMap(users.map((u) => u.id));
 
@@ -154,6 +158,10 @@ router.get("/users", async (_req, res): Promise<void> => {
 });
 
 router.get("/users/:id", async (req, res): Promise<void> => {
+  if (req.principal?.access.restrictProjects) {
+    res.status(403).json({ error: "Project-restricted accounts cannot read other users.", code: "restricted_project_scope" });
+    return;
+  }
   const params = GetUserParams.safeParse(req.params);
   if (!params.success) { respondInvalid(req, res, params.error); return; }
 
@@ -420,6 +428,14 @@ router.put("/users/:id", async (req, res): Promise<void> => {
 // ── Access overrides (replaces localStorage["iot_access_v3"]) ────────────────
 
 router.get("/users/:id/access", async (req, res): Promise<void> => {
+  if (req.principal?.access.restrictProjects) {
+    res.status(403).json({ error: "Project-restricted accounts cannot read user access.", code: "restricted_project_scope" });
+    return;
+  }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+    res.status(400).json({ error: "Invalid user id" });
+    return;
+  }
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.params.id));
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -433,14 +449,14 @@ router.get("/users/:id/access", async (req, res): Promise<void> => {
 });
 
 router.put("/users/:id/access", async (req, res): Promise<void> => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+    res.status(400).json({ error: "Invalid user id" });
+    return;
+  }
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.params.id));
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
   if (refuseIfOutranked(req, res, user)) return;
 
-  // Overrides can GRANT as well as remove — `resolveAccess` replaces the role
-  // default rather than intersecting with it. Editing your own overrides was
-  // therefore a way to award yourself permissions your role does not carry,
-  // which is the same escalation as changing your role, one level down.
   if (user.id === req.principal?.user.id) {
     res.status(403).json({
       error: "You cannot change your own permissions. Ask another administrator to make this change.",
@@ -450,18 +466,6 @@ router.put("/users/:id/access", async (req, res): Promise<void> => {
   }
 
   const overrides = sanitiseAccessOverrides((req.body as Record<string, unknown>)?.overrides ?? req.body);
-
-  // Removing your own manage_users grant would leave the console unreachable.
-  if (user.id === req.principal?.user.id) {
-    const next = resolveAccess(user.role, overrides);
-    if (!next.permissions.includes("manage_users") || next.modules.users === false) {
-      res.status(409).json({
-        error: "You cannot remove your own access to User Management.",
-        code: "self_lockout",
-      });
-      return;
-    }
-  }
 
   const [updated] = await db
     .update(usersTable)
