@@ -8,7 +8,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/contexts/UserContext";
-import { CheckCircle2, XCircle, AlertTriangle, HardDrive, Archive, Download, RotateCcw, ShieldCheck, CloudUpload } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, HardDrive, Archive, Download, RotateCcw, ShieldCheck, CloudUpload, FolderDown, Loader2 } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { ErrorLine, Section, StatCard, Table, ago, download, fmtBytes, getJson, send, td, tdr, th, thr, whole } from "./shared";
 
@@ -16,6 +18,7 @@ interface BackupRun { id: string; startedAt: string; finishedAt: string | null; 
 interface Backups { runs: BackupRun[]; lastGood: BackupRun | null; lastGoodAgeHours: number | null; maxAgeHours: number; ok: boolean }
 interface ArchiveFile { id: string; day: string; rows: number; bytes: number; sha256: string; createdAt: string; restoredAt: string | null; restoredBy: string | null; restoredRows: number | null }
 interface Archives { enabled: boolean; path: string; archivedUntil: string | null; error: string | null; files: ArchiveFile[] }
+interface ProjectBackupItem { id: string; name: string; assetCount: number; createdAt: string }
 
 export function ArchivesBackupsTab() {
   const { toast } = useToast();
@@ -24,8 +27,34 @@ export function ArchivesBackupsTab() {
   const canManage = canAction("manage_assets", "data_management");
   const backups = useQuery({ queryKey: ["system/backups"], queryFn: () => getJson<Backups>("/api/system/backups"), refetchInterval: 5 * 60_000, retry: 1 });
   const archives = useQuery({ queryKey: ["system/archives"], queryFn: () => getJson<Archives>("/api/system/archives"), retry: 1 });
+  const projects = useQuery({ queryKey: ["system/projects"], queryFn: () => getJson<ProjectBackupItem[]>("/api/system/projects"), enabled: canManage, retry: 1 });
   const [restore, setRestore] = useState<ArchiveFile | null>(null);
   const [openMonth, setOpenMonth] = useState<string | null>(null);
+  const [backupProjectId, setBackupProjectId] = useState<string>("");
+  const [backupFrom, setBackupFrom] = useState<string>("");
+  const [backupTo, setBackupTo] = useState<string>("");
+  const [exportingProject, setExportingProject] = useState(false);
+
+  const selectedProjectId = backupProjectId || projects.data?.[0]?.id || "";
+
+  async function doProjectBackup() {
+    if (!selectedProjectId) return;
+    setExportingProject(true);
+    try {
+      const params = new URLSearchParams();
+      if (backupFrom) params.set("from", new Date(`${backupFrom}T00:00:00.000Z`).toISOString());
+      if (backupTo) params.set("to", new Date(`${backupTo}T23:59:59.999Z`).toISOString());
+      const qs = params.toString();
+      const projName = projects.data?.find((p) => p.id === selectedProjectId)?.name ?? "project";
+      const safeName = projName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "project";
+      await download(`/api/system/projects/${selectedProjectId}/backup${qs ? `?${qs}` : ""}`, `project-backup-${safeName}.zip`);
+      toast({ title: "Project backup downloaded", description: `Exported only data for "${projName}" (no credentials or other projects).` });
+    } catch (err) {
+      toast({ title: "Project backup failed", description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+    } finally {
+      setExportingProject(false);
+    }
+  }
 
   const months = useMemo(() => {
     const m = new Map<string, ArchiveFile[]>();
@@ -79,6 +108,48 @@ export function ArchivesBackupsTab() {
               ))}
             </Table>
           </>
+        )}
+      </Section>
+
+      <Section title="Customer project backup" hint="Download a single project's assets, attributes, alarms, rollups, and raw telemetry as a ZIP — strictly scoped to that project with no users, keys, or other customers' data.">
+        {!canManage ? (
+          <p className="text-xs text-muted-foreground">Requires Data Management write permission (<code className="font-mono">manage_assets</code>).</p>
+        ) : projects.isError ? <ErrorLine error={projects.error} onRetry={() => projects.refetch()} /> : (
+          <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+              <div className="space-y-1.5 md:col-span-2">
+                <Label htmlFor="backup-project" className="text-xs">Project</Label>
+                <select
+                  id="backup-project"
+                  value={selectedProjectId}
+                  onChange={(e) => setBackupProjectId(e.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                >
+                  {(projects.data ?? []).length === 0 && <option value="">No projects found</option>}
+                  {(projects.data ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>{p.name} ({whole.format(p.assetCount)} asset{p.assetCount === 1 ? "" : "s"})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="backup-from" className="text-xs">From (optional)</Label>
+                <Input id="backup-from" type="date" value={backupFrom} onChange={(e) => setBackupFrom(e.target.value)} className="h-9 text-xs" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="backup-to" className="text-xs">To (optional)</Label>
+                <Input id="backup-to" type="date" value={backupTo} onChange={(e) => setBackupTo(e.target.value)} className="h-9 text-xs" />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <p className="text-xs text-muted-foreground">
+                For multi-million-row offboarding exports, use <code className="font-mono">scripts/ops/export-project.sh</code> on the server.
+              </p>
+              <Button size="sm" className="h-8 text-xs gap-1.5" onClick={() => void doProjectBackup()} disabled={!selectedProjectId || exportingProject || projects.isLoading}>
+                {exportingProject ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderDown className="w-3.5 h-3.5" />}
+                {exportingProject ? "Building ZIP…" : "Download Project Backup (.zip)"}
+              </Button>
+            </div>
+          </div>
         )}
       </Section>
 

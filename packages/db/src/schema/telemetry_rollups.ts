@@ -19,6 +19,7 @@ import { pgTable, text, timestamp, uuid, integer, doublePrecision, jsonb, primar
  */
 export const telemetryRollupsTable = pgTable("telemetry_rollups", {
   assetId: uuid("asset_id").notNull(),
+  projectId: uuid("project_id"),
   metric: text("metric").notNull(),
   /** Start of the hour (UTC). */
   bucket: timestamp("bucket", { withTimezone: true }).notNull(),
@@ -30,6 +31,7 @@ export const telemetryRollupsTable = pgTable("telemetry_rollups", {
 }, (table) => [
   primaryKey({ columns: [table.assetId, table.metric, table.bucket] }),
   index("idx_telemetry_rollups_bucket").on(table.bucket),
+  index("idx_telemetry_rollups_project_bucket").on(table.projectId, table.bucket),
 ]);
 
 /**
@@ -41,6 +43,7 @@ export const telemetryRollupsTable = pgTable("telemetry_rollups", {
  */
 export const telemetryRollups15mTable = pgTable("telemetry_rollups_15m", {
   assetId: uuid("asset_id").notNull(),
+  projectId: uuid("project_id"),
   metric: text("metric").notNull(),
   bucket: timestamp("bucket", { withTimezone: true }).notNull(),
   rows: integer("rows").notNull(),
@@ -51,6 +54,7 @@ export const telemetryRollups15mTable = pgTable("telemetry_rollups_15m", {
 }, (table) => [
   primaryKey({ columns: [table.assetId, table.metric, table.bucket] }),
   index("idx_telemetry_rollups_15m_bucket").on(table.bucket),
+  index("idx_telemetry_rollups_15m_project_bucket").on(table.projectId, table.bucket),
 ]);
 
 /**

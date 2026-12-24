@@ -10,6 +10,7 @@ import { Parser } from "expr-eval-fork";
 import { broadcast } from "../../core/ws-broadcast";
 import { apiKeyAuth } from "../../core/middleware/apiKeyAuth";
 import { recordDevice, listSeenDevices, removeSeenDevice, pruneUnusedDevices } from "../assets/seen-devices";
+import { resolveProjectId } from "../assets/project-root";
 import { assertSafeOutboundUrl, safeFetch } from "../../core/outbound-url";
 import { logger } from "../../core/logger";
 import { ingestScope, recordIngestOutOfScope } from "../auth/project-access";
@@ -895,8 +896,9 @@ export async function processNormalised(
 
   // A blank reading is stored as sent but marked bad, so it is visible and
   // never mistaken for a measured zero.
+  const projectId = await resolveProjectId(assetId);
   const records = Object.entries(metrics).map(([metric, value]) => ({
-    assetId, deviceId: n.deviceId, metric, value, timestamp: ts,
+    assetId, projectId, deviceId: n.deviceId, metric, value, timestamp: ts,
     quality: isBlankReading(value) ? "bad" : "good",
   }));
   await db.insert(telemetryTable).values(records as any[]);

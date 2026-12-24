@@ -19,7 +19,9 @@
     "set-password": "tsx src/set-password.ts",
     "remap-children": "tsx src/remap-children.ts",
     "hash-api-secrets": "tsx src/hash-api-secrets.ts",
-    "partition-telemetry": "tsx src/partition-telemetry.ts"
+    "partition-telemetry": "tsx src/partition-telemetry.ts",
+    "backfill-project-id": "tsx src/backfill-project-id.ts",
+    "enable-timescaledb": "tsx src/enable-timescaledb.ts"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

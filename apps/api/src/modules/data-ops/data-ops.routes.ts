@@ -11,6 +11,7 @@ import { readdir, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { hasPermission } from "../auth/rbac";
+import { assetScope } from "../auth/project-access";
 import { and, desc, eq, sql, gte, lte, type SQL } from "drizzle-orm";
 import {
   db, pool, telemetryTable, backupRunsTable, systemAlertsTable, dataHoldsTable, dataArchivesTable, dataChangeRequestsTable,
@@ -27,6 +28,7 @@ import { computeStorage, applyPolicyChange, runPruning, invalidateStorageCache }
 import { evaluateAlerts } from "./system-alerts.service";
 import { activeHolds, holdOverlaps } from "./holds.service";
 import { archiveRoot, archiveFilePath, restoreArchive, archivedUntil, archiveError } from "./archive.service";
+import { listBackupProjects, streamProjectBackupZip } from "./project-backup.service";
 import { isPartitioned, listPartitions, conversionState, PART_SCHEMA } from "./partitions.service";
 import { activeTiers, summarise } from "./rollups.service";
 import { uploadStorage } from "../uploads/storage";
@@ -100,6 +102,59 @@ router.get("/system/backups", async (_req, res): Promise<void> => {
     maxAgeHours: s.alerts.backupMaxAgeHours,
     ok: !!lastGood && (s.alerts.backupMaxAgeHours === 0 || (ageHours ?? Infinity) <= s.alerts.backupMaxAgeHours) && rows[0]?.status === "ok",
   });
+});
+
+// ── Customer-scoped Project Backups ───────────────────────────────────────────
+const ProjectBackupQuery = z.object({
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+}).refine((q) => !q.from || !q.to || q.from <= q.to, { message: "from must be before or equal to to", path: ["to"] });
+
+router.get("/system/projects", async (_req, res): Promise<void> => {
+  res.json(await listBackupProjects());
+});
+
+router.get("/system/projects/:id/backup", validate({ params: IdParams, query: ProjectBackupQuery }), async (req, res): Promise<void> => {
+  const { id } = req.params as unknown as z.infer<typeof IdParams>;
+  const { from, to } = req.query as unknown as z.infer<typeof ProjectBackupQuery>;
+  const scope = await assetScope(req);
+  if (scope && !scope.roots.has(id)) {
+    res.status(403).json({ error: "You do not have access to this project.", code: "out_of_project_scope" });
+    return;
+  }
+
+  const projects = await listBackupProjects();
+  const project = projects.find((p) => p.id === id);
+  if (!project) {
+    res.status(404).json({ error: "Project not found" });
+    return;
+  }
+
+  const safeSlug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "project";
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + "Z";
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", `attachment; filename="project-backup-${safeSlug}-${stamp}.zip"`);
+  res.setHeader("Cache-Control", "no-store");
+
+  try {
+    const result = await streamProjectBackupZip(res, { projectId: id, from, to });
+    res.end();
+    await logActivity(
+      "project_backup.downloaded",
+      "system",
+      id,
+      result.projectName,
+      `assets=${result.counts.assets ?? 0} raw=${result.counts.telemetryRaw ?? 0}${result.truncatedRaw ? " (truncated)" : ""}`,
+      req,
+    );
+  } catch (err) {
+    logger.warn({ err, projectId: id }, "Project backup zip stream failed");
+    if (!res.headersSent) {
+      res.status((err as { status?: number }).status ?? 500).json({ error: "Failed to build project backup" });
+    } else {
+      res.end();
+    }
+  }
 });
 
 // ── Storage of everything ─────────────────────────────────────────────────────

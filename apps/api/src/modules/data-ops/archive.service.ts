@@ -76,7 +76,7 @@ export async function archiveDay(day: string): Promise<typeof dataArchivesTable.
       const a = new Date(start.getTime() + h * 3_600_000);
       const b = new Date(a.getTime() + 3_600_000);
       const r = await pool.query(
-        `SELECT id, asset_id, device_id, metric, value, quality, "timestamp" FROM telemetry
+        `SELECT id, asset_id, project_id, device_id, metric, value, quality, "timestamp" FROM telemetry
          WHERE "timestamp" >= $1 AND "timestamp" < $2 ORDER BY "timestamp"`, [a, b]);
       for (const row of r.rows) {
         if (!gzip.write(JSON.stringify(row) + "\n")) await once(gzip, "drain");
@@ -189,11 +189,11 @@ export async function restoreArchive(id: string, by: string): Promise<{ inserted
     if (batch.length === 0) return;
     const values: unknown[] = [];
     const rows = batch.map((r, i) => {
-      values.push(r.id, r.asset_id, r.device_id ?? null, r.metric, JSON.stringify(r.value ?? null), r.quality ?? null, r.timestamp);
-      const b = i * 7;
-      return `($${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}::jsonb, $${b + 6}, $${b + 7})`;
+      values.push(r.id, r.asset_id, r.project_id ?? null, r.device_id ?? null, r.metric, JSON.stringify(r.value ?? null), r.quality ?? null, r.timestamp);
+      const b = i * 8;
+      return `($${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}, $${b + 6}::jsonb, $${b + 7}, $${b + 8})`;
     });
-    const res = await pool.query(`INSERT INTO telemetry (id, asset_id, device_id, metric, value, quality, "timestamp")
+    const res = await pool.query(`INSERT INTO telemetry (id, asset_id, project_id, device_id, metric, value, quality, "timestamp")
       VALUES ${rows.join(", ")} ON CONFLICT DO NOTHING`, values);
     inserted += res.rowCount ?? 0;
     batch = [];

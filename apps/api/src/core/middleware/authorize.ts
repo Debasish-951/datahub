@@ -316,6 +316,8 @@ const ROUTE_RULES: Rule[] = [
   { path: "/system/alerts/check",           methods: ["POST"], permission: "manage_assets", module: "data_management", level: "write" },
   { path: "/system/alerts/:id/acknowledge", methods: ["POST"], permission: "manage_assets", module: "data_management", level: "write" },
   { path: "/system/backups",                methods: READ,     module: "data_management" },
+  { path: "/system/projects",               methods: READ,     permission: "manage_assets", module: "data_management" },
+  { path: "/system/projects/:id/backup",    methods: READ,     permission: "manage_assets", module: "data_management" },
   { path: "/system/db-health",              methods: READ,     permission: "manage_assets", module: "data_management" },
   { path: "/system/db-health/vacuum",       methods: ["POST"], permission: "manage_assets", module: "data_management", level: "write" },
   { path: "/system/holds",                  methods: READ,     module: "data_management" },

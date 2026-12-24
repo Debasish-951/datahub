@@ -126,8 +126,8 @@ export async function summarise(tier: Tier, from: Date, to: Date, opts: { force?
     await client.query("BEGIN");
     await client.query("SET LOCAL statement_timeout = 300000");
     r = await client.query(`
-    INSERT INTO ${tier.table} (asset_id, metric, bucket, "rows", n, sum, min, max)
-    SELECT asset_id, metric, ${bucketSql(tier.stepSec)},
+    INSERT INTO ${tier.table} (asset_id, project_id, metric, bucket, "rows", n, sum, min, max)
+    SELECT asset_id, MAX(project_id::text)::uuid, metric, ${bucketSql(tier.stepSec)},
            COUNT(*)::int,
            (COUNT(*) FILTER (WHERE value::text ~ ${NUMERIC}))::int,
            SUM(CASE WHEN value::text ~ ${NUMERIC} THEN (value::text)::float8 END),
@@ -135,9 +135,10 @@ export async function summarise(tier: Tier, from: Date, to: Date, opts: { force?
            MAX(CASE WHEN value::text ~ ${NUMERIC} THEN (value::text)::float8 END)
     FROM telemetry
     WHERE "timestamp" >= $1 AND "timestamp" < $2${extra}
-    GROUP BY 1, 2, 3
+    GROUP BY asset_id, metric, 4
     ON CONFLICT (asset_id, metric, bucket) DO UPDATE
-      SET "rows" = EXCLUDED."rows", n = EXCLUDED.n, sum = EXCLUDED.sum, min = EXCLUDED.min, max = EXCLUDED.max
+      SET project_id = COALESCE(EXCLUDED.project_id, ${tier.table}.project_id),
+          "rows" = EXCLUDED."rows", n = EXCLUDED.n, sum = EXCLUDED.sum, min = EXCLUDED.min, max = EXCLUDED.max
       ${opts.force ? "" : `WHERE EXCLUDED."rows" >= ${tier.table}."rows"`}`, params);
     await client.query("COMMIT");
   } catch (err) {

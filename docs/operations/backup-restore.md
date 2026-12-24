@@ -6,6 +6,8 @@ This is the procedure for backing up and restoring one installation running on a
 
 ## 1. What must be backed up
 
+> **Two separate jobs:** Keep **full server backups** (`scripts/ops/nexus-backup.sh`) strictly for Disaster Recovery — never send them to one customer. For a **single customer's project data**, use **Data Management → Archives & backups → Customer project backup (.zip)**, the project-scoped Export API (`/api/export/*`), or `scripts/ops/export-project.sh <project-uuid>` for multi-million-row offboarding exports. For high-scale TimescaleDB compression, see [timescaledb-setup.md](timescaledb-setup.md).
+
 A working restore needs all three of these. Missing any one of them loses data.
 
 | Item | Where it is | Why it matters |

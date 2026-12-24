@@ -29,7 +29,7 @@ dotenv.config({ path: "../../.env" });
 const args = new Set(process.argv.slice(2));
 const PARTS = "telemetry_parts";
 const STATE = "telemetry_partitioning";
-const COLS = `id, asset_id, device_id, metric, value, quality, "timestamp"`;
+const COLS = `id, asset_id, project_id, device_id, metric, value, quality, "timestamp"`;
 
 function log(msg: string): void {
   process.stdout.write(`${new Date().toISOString().slice(11, 19)}  ${msg}\n`);
@@ -79,6 +79,7 @@ async function convert(c: pg.Client): Promise<void> {
   await c.query(`CREATE TABLE public.telemetry_new (
       id uuid NOT NULL DEFAULT gen_random_uuid(),
       asset_id uuid NOT NULL,
+      project_id uuid,
       device_id text,
       metric text NOT NULL,
       value jsonb,
@@ -100,7 +101,7 @@ async function convert(c: pg.Client): Promise<void> {
   await c.query(`CREATE OR REPLACE FUNCTION ${PARTS}.telemetry_mirror() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF TG_OP = 'INSERT' THEN
-        INSERT INTO public.telemetry_new (${COLS}) VALUES (NEW.id, NEW.asset_id, NEW.device_id, NEW.metric, NEW.value, NEW.quality, NEW."timestamp") ON CONFLICT DO NOTHING;
+        INSERT INTO public.telemetry_new (${COLS}) VALUES (NEW.id, NEW.asset_id, NEW.project_id, NEW.device_id, NEW.metric, NEW.value, NEW.quality, NEW."timestamp") ON CONFLICT DO NOTHING;
         RETURN NEW;
       ELSE
         DELETE FROM public.telemetry_new WHERE id = OLD.id AND "timestamp" = OLD."timestamp";
@@ -131,6 +132,7 @@ async function convert(c: pg.Client): Promise<void> {
   await c.query(`CREATE INDEX idx_telemetry_new_asset_metric_ts ON public.telemetry_new (asset_id, metric, "timestamp")`);
   await c.query(`CREATE INDEX idx_telemetry_new_ts ON public.telemetry_new ("timestamp")`);
   await c.query(`CREATE INDEX idx_telemetry_new_asset_ts ON public.telemetry_new (asset_id, "timestamp")`);
+  await c.query(`CREATE INDEX idx_telemetry_new_project_ts ON public.telemetry_new (project_id, "timestamp")`);
   await c.query(`ANALYZE public.telemetry_new`);
 
   await setState(c, { inProgress: true, startedAt, step: "swap" });
@@ -142,7 +144,7 @@ async function convert(c: pg.Client): Promise<void> {
     await c.query(`DROP TRIGGER telemetry_mirror ON public.telemetry`);
     await c.query(`ALTER TABLE public.telemetry RENAME TO telemetry_unpartitioned`);
     await c.query(`ALTER TABLE public.telemetry_unpartitioned RENAME CONSTRAINT telemetry_pkey TO telemetry_unpartitioned_pkey`);
-    for (const i of ["idx_telemetry_asset_metric_ts", "idx_telemetry_ts", "idx_telemetry_asset_ts"]) {
+    for (const i of ["idx_telemetry_asset_metric_ts", "idx_telemetry_ts", "idx_telemetry_asset_ts", "idx_telemetry_project_ts"]) {
       await c.query(`ALTER INDEX IF EXISTS public.${i} RENAME TO ${i}_unpartitioned`);
     }
     await c.query(`ALTER TABLE public.telemetry_unpartitioned SET SCHEMA ${PARTS}`);
@@ -151,6 +153,7 @@ async function convert(c: pg.Client): Promise<void> {
     await c.query(`ALTER INDEX public.idx_telemetry_new_asset_metric_ts RENAME TO idx_telemetry_asset_metric_ts`);
     await c.query(`ALTER INDEX public.idx_telemetry_new_ts RENAME TO idx_telemetry_ts`);
     await c.query(`ALTER INDEX public.idx_telemetry_new_asset_ts RENAME TO idx_telemetry_asset_ts`);
+    await c.query(`ALTER INDEX public.idx_telemetry_new_project_ts RENAME TO idx_telemetry_project_ts`);
     await c.query("COMMIT");
   } catch (err) {
     await c.query("ROLLBACK");
@@ -177,14 +180,14 @@ async function rollback(c: pg.Client): Promise<void> {
     log(`copied ${(r.rowCount ?? 0).toLocaleString()} recent readings back`);
     await c.query(`ALTER TABLE public.telemetry RENAME TO telemetry_partitioned_old`);
     await c.query(`ALTER TABLE public.telemetry_partitioned_old RENAME CONSTRAINT telemetry_pkey TO telemetry_partitioned_old_pkey`);
-    for (const i of ["idx_telemetry_asset_metric_ts", "idx_telemetry_ts", "idx_telemetry_asset_ts"]) {
-      await c.query(`ALTER INDEX public.${i} RENAME TO ${i}_partitioned_old`);
+    for (const i of ["idx_telemetry_asset_metric_ts", "idx_telemetry_ts", "idx_telemetry_asset_ts", "idx_telemetry_project_ts"]) {
+      await c.query(`ALTER INDEX IF EXISTS public.${i} RENAME TO ${i}_partitioned_old`);
     }
     await c.query(`ALTER TABLE public.telemetry_partitioned_old SET SCHEMA ${PARTS}`);
     await c.query(`ALTER TABLE ${PARTS}.telemetry_unpartitioned SET SCHEMA public`);
     await c.query(`ALTER TABLE public.telemetry_unpartitioned RENAME TO telemetry`);
     await c.query(`ALTER TABLE public.telemetry RENAME CONSTRAINT telemetry_unpartitioned_pkey TO telemetry_pkey`);
-    for (const i of ["idx_telemetry_asset_metric_ts", "idx_telemetry_ts", "idx_telemetry_asset_ts"]) {
+    for (const i of ["idx_telemetry_asset_metric_ts", "idx_telemetry_ts", "idx_telemetry_asset_ts", "idx_telemetry_project_ts"]) {
       await c.query(`ALTER INDEX IF EXISTS public.${i}_unpartitioned RENAME TO ${i}`);
     }
     await c.query("COMMIT");
